@@ -1,0 +1,11 @@
+TN NHMEF WEBSITE – LIVE செய்யும் வழிமுறை
+
+1. இந்த ZIP-ஐ Extract செய்யவும். உள்ளே உள்ள tnnhmef_website கோப்புறையின் அனைத்து கோப்புகளையும் GitHub repository-யின் முதல் பக்கத்தில் Upload செய்யவும்.
+2. Neon அல்லது Supabase-ல் PostgreSQL database உருவாக்கி அதன் connection string-ஐ தனியாக வைத்துக்கொள்ளவும்.
+3. Render.com திறந்து New + → Web Service → GitHub மூலம் tnnhmef-website repository-ஐ தேர்வு செய்யவும். Build Command: npm install. Start Command: npm start.
+4. Render Environment-ல் DATABASE_URL அமைக்கவும். NODE_ENV=production அமைக்கவும்.
+5. உங்கள் கணினியில் இந்த folder-ல் CMD திறந்து node setup-admin.js இயக்கவும். காட்டப்படும் ADMIN_USERNAME, ADMIN_SALT, ADMIN_PASSWORD_HASH ஆகிய மூன்றையும் Render Environment-ல் தனித்தனியாக அமைக்கவும். கடவுச்சொல் திரையில் தெரியும்; தனியாகச் செய்யவும். யாரிடமும் பகிர வேண்டாம்.
+6. Render Deploy முடிந்ததும் கிடைக்கும் இணைய முகவரியில் முதலில் பதிவு, Login, Admin செயல்பாடுகளைச் சோதிக்கவும்.
+7. Render-ல் Custom Domain பகுதியில் www.tnnhmef.org சேர்க்கவும். அங்கு காட்டும் DNS விவரங்களை மட்டும் GoDaddy DNS-ல் அப்படியே சேர்க்கவும்.
+
+கவனம்: GitHub Pages மட்டும் Backend-ஐ இயக்காது. இந்த package-ஐ Render Web Service-ஆக deploy செய்ய வேண்டும். Database free tier-க்கு வரம்புகள் இருக்கலாம். UPI பணம் தானாக verify ஆகாது; Admin வங்கி/UPI-ல் சரிபார்த்து Approve செய்ய வேண்டும்.

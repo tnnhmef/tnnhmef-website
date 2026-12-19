@@ -1,0 +1,436 @@
+'use strict';
+
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { URL } = require('node:url');
+
+const ROOT = __dirname;
+
+// Read an optional local .env file without adding external dependencies.
+(function loadLocalEnv() {
+  const envFile = path.join(ROOT, '.env');
+  if (!fs.existsSync(envFile)) return;
+  for (const line of fs.readFileSync(envFile, 'utf8').split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const eq = trimmed.indexOf('='); if (eq < 1) continue;
+    const key = trimmed.slice(0, eq).trim(); let value = trimmed.slice(eq + 1).trim();
+    if ((value.startsWith('\"') && value.endsWith('\"')) || (value.startsWith("'") && value.endsWith("'"))) value = value.slice(1, -1);
+    if (!process.env[key]) process.env[key] = value;
+  }
+})();
+const DATA_DIR = path.join(ROOT, 'data');
+const STORE_FILE = path.join(DATA_DIR, 'store.json');
+const ADMIN_FILE = path.join(DATA_DIR, 'admin.json');
+const PORT = Number(process.env.PORT || 3000);
+const SESSION_COOKIE = 'tnnhmef_session';
+const SESSION_TTL_MS = 6 * 60 * 60 * 1000;
+const districts = ["அரியலூர்","செங்கல்பட்டு","சென்னை","கோயம்புத்தூர்","கடலூர்","தர்மபுரி","திண்டுக்கல்","ஈரோடு","கள்ளக்குறிச்சி","காஞ்சிபுரம்","கன்னியாகுமரி","கரூர்","கிருஷ்ணகிரி","மதுரை","மயிலாடுதுறை","நாகப்பட்டினம்","நாமக்கல்","நீலகிரி","பெரம்பலூர்","புதுக்கோட்டை","ராமநாதபுரம்","ராணிப்பேட்டை","சேலம்","சிவகங்கை","தென்காசி","தஞ்சாவூர்","தேனி","தூத்துக்குடி","திருச்சிராப்பள்ளி","திருநெல்வேலி","திருப்பத்தூர்","திருப்பூர்","திருவள்ளூர்","திருவண்ணாமலை","திருவாரூர்","வேலூர்","விழுப்புரம்","விருதுநகர்"];
+
+fs.mkdirSync(DATA_DIR, { recursive: true });
+const { Pool } = require('pg');
+const usePostgres = Boolean(process.env.DATABASE_URL);
+const pool = usePostgres ? new Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.DATABASE_SSL === 'false' ? false : { rejectUnauthorized: false }, max: 5 }) : null;
+let store = { members: [], renewals: [], notices: [], officeBearers: [] };
+const sessions = new Map();
+const attempts = new Map();
+let persistQueue = Promise.resolve();
+
+async function initializeStore() {
+  if (!usePostgres) {
+    if (!fs.existsSync(STORE_FILE)) fs.writeFileSync(STORE_FILE, JSON.stringify(store, null, 2));
+    try { store = JSON.parse(fs.readFileSync(STORE_FILE, 'utf8')); }
+    catch { throw new Error('data/store.json is invalid. Restore it from a backup or remove it to start with an empty database.'); }
+  } else {
+    await pool.query('CREATE TABLE IF NOT EXISTS tnnhmef_app_state (state_key TEXT PRIMARY KEY, state_value JSONB NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())');
+    const result = await pool.query("SELECT state_value FROM tnnhmef_app_state WHERE state_key = 'store'");
+    if (result.rows.length) store = result.rows[0].state_value;
+    else {
+      if (fs.existsSync(STORE_FILE)) { try { store = JSON.parse(fs.readFileSync(STORE_FILE, 'utf8')); } catch {} }
+      await pool.query("INSERT INTO tnnhmef_app_state(state_key,state_value) VALUES('store',$1::jsonb) ON CONFLICT(state_key) DO NOTHING", [JSON.stringify(store)]);
+    }
+  }
+  store.members ||= []; store.renewals ||= []; store.notices ||= []; store.officeBearers ||= [];
+}
+
+function persist() {
+  const snapshot = JSON.stringify(store);
+  persistQueue = persistQueue.then(async () => {
+    if (usePostgres) await pool.query("INSERT INTO tnnhmef_app_state(state_key,state_value,updated_at) VALUES('store',$1::jsonb,NOW()) ON CONFLICT(state_key) DO UPDATE SET state_value=EXCLUDED.state_value, updated_at=NOW()", [snapshot]);
+    else await fs.promises.writeFile(STORE_FILE, JSON.stringify(store, null, 2), { mode: 0o600 });
+  });
+  return persistQueue;
+}
+function json(res, status, payload, extraHeaders = {}) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...extraHeaders });
+  res.end(JSON.stringify(payload));
+}
+function fail(res, status, message) { return json(res, status, { ok: false, message }); }
+function parseCookies(req) {
+  const out = {};
+  for (const part of (req.headers.cookie || '').split(';')) {
+    const i = part.indexOf('=');
+    if (i > -1) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+  }
+  return out;
+}
+function getSession(req) {
+  const token = parseCookies(req)[SESSION_COOKIE];
+  const session = token ? sessions.get(token) : null;
+  if (!session) return null;
+  if (session.expiresAt < Date.now()) { sessions.delete(token); return null; }
+  session.expiresAt = Date.now() + SESSION_TTL_MS;
+  return { token, ...session };
+}
+function setSession(res, role, userId) {
+  const token = crypto.randomBytes(32).toString('hex');
+  const csrf = crypto.randomBytes(24).toString('hex');
+  sessions.set(token, { role, userId, csrf, expiresAt: Date.now() + SESSION_TTL_MS });
+  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  res.setHeader('Set-Cookie', `${SESSION_COOKIE}=${token}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}${secure}`);
+  return csrf;
+}
+function clearSession(res, token) {
+  if (token) sessions.delete(token);
+  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  res.setHeader('Set-Cookie', `${SESSION_COOKIE}=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0${secure}`);
+}
+function checkOrigin(req) {
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  try { return new URL(origin).host === req.headers.host; } catch { return false; }
+}
+function requireSession(req, res, role) {
+  const session = getSession(req);
+  if (!session || session.role !== role) { fail(res, 401, 'உள்நுழைவு தேவை. மீண்டும் Login செய்யவும்.'); return null; }
+  if (!checkOrigin(req)) { fail(res, 403, 'பாதுகாப்பு சரிபார்ப்பு தோல்வியடைந்தது.'); return null; }
+  if (req.method !== 'GET' && req.headers['x-csrf-token'] !== session.csrf) { fail(res, 403, 'பாதுகாப்பு token தவறானது. மீண்டும் Login செய்யவும்.'); return null; }
+  return session;
+}
+function rateLimit(req, key, max = 8, windowMs = 10 * 60 * 1000) {
+  const ip = req.socket.remoteAddress || 'unknown';
+  const id = `${ip}:${key}`;
+  const now = Date.now();
+  const entry = attempts.get(id);
+  if (!entry || entry.until < now) { attempts.set(id, { count: 1, until: now + windowMs }); return true; }
+  entry.count++;
+  return entry.count <= max;
+}
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let raw = '';
+    req.on('data', chunk => { raw += chunk; if (raw.length > 1024 * 1024) { reject(new Error('Request too large')); req.destroy(); } });
+    req.on('end', () => {
+      try { resolve(raw ? JSON.parse(raw) : {}); }
+      catch { reject(new Error('Invalid JSON')); }
+    });
+    req.on('error', reject);
+  });
+}
+function clean(v, max = 250) { return String(v ?? '').trim().slice(0, max); }
+function safeMember(m) {
+  return { id: m.id, memberNumber: m.memberNumber, name: m.name, phone: m.phone, district: m.district, workplace: m.workplace, role: m.role, email: m.email, status: m.status, paidAmount: m.paidAmount, directoryVisible: m.directoryVisible === true, createdAt: m.createdAt, approvedAt: m.approvedAt, cardIssuedAt: m.cardIssuedAt, cardExpiresAt: m.cardExpiresAt, cardActive: Boolean(m.status === 'approved' && m.cardExpiresAt && new Date(m.cardExpiresAt).getTime() > Date.now()) };
+}
+function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
+  return new Promise((resolve, reject) => crypto.scrypt(password, salt, 64, (err, key) => err ? reject(err) : resolve({ salt, hash: key.toString('hex') })));
+}
+async function verifyPassword(password, salt, expected) {
+  const result = await hashPassword(password, salt);
+  const a = Buffer.from(result.hash, 'hex'); const b = Buffer.from(expected, 'hex');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+function addCalendarMonths(dateInput, months) {
+  const d = new Date(dateInput); const day = d.getUTCDate();
+  d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + months);
+  const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+  d.setUTCDate(Math.min(day, last));
+  return d;
+}
+function validPhone(phone) { return /^[6-9]\d{9}$/.test(phone); }
+function publicNotice(n) { return { id: n.id, title: n.title, body: n.body, createdAt: n.createdAt }; }
+function publicOfficeBearer(o) { return { id: o.id, name: o.name, position: o.position, district: o.district || '', level: o.level || 'state', phone: o.phone || '' }; }
+function uniqueNotices(items) {
+  const seen = new Set();
+  return [...items].sort((a,b) => b.createdAt.localeCompare(a.createdAt)).filter(n => {
+    const key = `${String(n.title || '').normalize('NFKC').toLocaleLowerCase('ta-IN').replace(/\s+/g,' ').trim()}\n${String(n.body || '').normalize('NFKC').toLocaleLowerCase('ta-IN').replace(/\s+/g,' ').trim()}`;
+    if (seen.has(key)) return false; seen.add(key); return true;
+  });
+}
+
+function whatsappConfiguration() {
+  const required = ['WHATSAPP_ACCESS_TOKEN','WHATSAPP_PHONE_NUMBER_ID','WHATSAPP_TEMPLATE_NAME','WHATSAPP_GRAPH_API_VERSION'];
+  const missing = required.filter(k => !process.env[k]);
+  return { configured: missing.length === 0, missing };
+}
+async function sendWhatsAppReceipt(member, receipt) {
+  if (member.whatsappConsent !== true) return { sent: false, reason: 'no_consent' };
+  const config = whatsappConfiguration();
+  if (!config.configured) return { sent: false, reason: 'not_configured', missing: config.missing };
+  const to = `91${member.phone}`;
+  const validUntil = receipt.cardExpiresAt ? new Date(receipt.cardExpiresAt).toLocaleDateString('en-IN') : '4 மாத அட்டை வழங்கப்படவில்லை';
+  const parameters = [member.name, member.memberNumber || 'ஒதுக்கீடு நிலுவை', receipt.type, String(receipt.amount), receipt.transactionId, validUntil]
+    .map(text => ({ type: 'text', text: String(text || '-') }));
+  const url = `https://graph.facebook.com/${process.env.WHATSAPP_GRAPH_API_VERSION}/${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`;
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${process.env.WHATSAPP_ACCESS_TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        messaging_product: 'whatsapp', recipient_type: 'individual', to, type: 'template',
+        template: { name: process.env.WHATSAPP_TEMPLATE_NAME, language: { code: process.env.WHATSAPP_TEMPLATE_LANGUAGE_CODE || 'ta' }, components: [{ type: 'body', parameters }] }
+      }),
+      signal: AbortSignal.timeout(12000)
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      console.error('WhatsApp receipt failed:', JSON.stringify(result).slice(0, 1200));
+      return { sent: false, reason: 'api_error' };
+    }
+    return { sent: true, messageId: result.messages?.[0]?.id || null };
+  } catch (error) {
+    console.error('WhatsApp receipt error:', error.message);
+    return { sent: false, reason: 'network_error' };
+  }
+}
+async function saveWhatsAppReceiptStatus(target, result) {
+  target.whatsappReceiptStatus = result.sent ? 'sent' : (result.reason || 'failed');
+  target.whatsappReceiptSentAt = result.sent ? new Date().toISOString() : null;
+  target.whatsappMessageId = result.sent ? result.messageId : null;
+  await persist();
+}
+
+async function api(req, res, pathname) {
+  if (req.method === 'GET' && pathname === '/api/health') return json(res, 200, { ok: true, app: 'TN NHMEF', database: 'file-backed JSON', time: new Date().toISOString() });
+  if (req.method === 'GET' && pathname === '/api/notices') return json(res, 200, { ok: true, notices: uniqueNotices(store.notices).map(publicNotice) });
+  if (req.method === 'GET' && pathname === '/api/office-bearers') return json(res, 200, { ok: true, officeBearers: [...store.officeBearers].sort((a,b) => (a.level === 'state' ? 0 : 1) - (b.level === 'state' ? 0 : 1)).map(publicOfficeBearer) });
+  if (req.method === 'GET' && pathname === '/api/districts') return json(res, 200, { ok: true, districts });
+
+  if (req.method === 'POST' && pathname === '/api/register') {
+    if (!checkOrigin(req)) return fail(res, 403, 'பாதுகாப்பு சரிபார்ப்பு தோல்வியடைந்தது.');
+    if (!rateLimit(req, 'register', 5)) return fail(res, 429, 'பலமுறை முயற்சி செய்யப்பட்டுள்ளது. சிறிது நேரம் கழித்து முயற்சிக்கவும்.');
+    const b = await readBody(req);
+    const name = clean(b.name, 100), phone = clean(b.phone, 10), district = clean(b.district, 60), workplace = clean(b.workplace, 150);
+    const role = clean(b.role, 100), email = clean(b.email, 120), txn = clean(b.txn, 100), notes = clean(b.notes, 600), password = String(b.password || '');
+    const plans = { registration: 100, registration_card: 600 };
+    const membershipPlan = clean(b.membershipPlan, 40);
+    const paidAmount = plans[membershipPlan];
+    const whatsappConsent = b.whatsappConsent === 'yes';
+    const directoryVisible = b.directoryConsent === 'yes';
+    if (!name || !validPhone(phone) || !districts.includes(district) || !workplace || !txn || !paidAmount || password.length < 8 || password.length > 128) return fail(res, 400, 'அனைத்து கட்டாய விவரங்களையும் சரியாக நிரப்பவும். கடவுச்சொல் குறைந்தது 8 எழுத்துகள் இருக்க வேண்டும்.');
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail(res, 400, 'மின்னஞ்சல் முகவரி சரியானதாக இல்லை.');
+    if (store.members.some(m => m.phone === phone)) return fail(res, 409, 'இந்த மொபைல் எண் ஏற்கனவே பதிவு செய்யப்பட்டுள்ளது. Member Login செய்யவும்.');
+    if (store.members.some(m => m.transactionId === txn) || store.renewals.some(r => r.transactionId === txn)) return fail(res, 409, 'இந்த Transaction ID ஏற்கனவே பயன்படுத்தப்பட்டுள்ளது. சரியான Transaction ID-ஐ உள்ளிடவும்.');
+    const pass = await hashPassword(password);
+    const member = { id: crypto.randomUUID(), memberNumber: null, name, phone, district, workplace, role, email, membershipPlan, paidAmount, transactionId: txn, whatsappConsent, directoryVisible, notes, passwordSalt: pass.salt, passwordHash: pass.hash, status: 'pending', createdAt: new Date().toISOString(), approvedAt: null, cardIssuedAt: null, cardExpiresAt: null, whatsappReceiptStatus: 'not_sent', whatsappReceiptSentAt: null };
+    store.members.push(member); await persist();
+    return json(res, 201, { ok: true, message: 'உங்கள் விண்ணப்பம் பெறப்பட்டது. நிர்வாகி கட்டணத்தைச் சரிபார்த்து ஒப்புதல் அளித்த பிறகு Login செய்யலாம்.', reference: 'TNH-' + member.id.slice(0, 8).toUpperCase() });
+  }
+
+  if (req.method === 'POST' && pathname === '/api/member/login') {
+    if (!checkOrigin(req)) return fail(res, 403, 'பாதுகாப்பு சரிபார்ப்பு தோல்வியடைந்தது.');
+    if (!rateLimit(req, 'member-login', 8)) return fail(res, 429, 'பலமுறை தவறான முயற்சி. சிறிது நேரம் கழித்து முயற்சிக்கவும்.');
+    const b = await readBody(req); const phone = clean(b.phone, 10); const password = String(b.password || '');
+    const member = store.members.find(m => m.phone === phone);
+    if (!member || !(await verifyPassword(password, member.passwordSalt, member.passwordHash))) return fail(res, 401, 'மொபைல் எண் அல்லது கடவுச்சொல் தவறானது.');
+    const csrf = setSession(res, 'member', member.id);
+    return json(res, 200, { ok: true, csrf, message: 'Login வெற்றிகரமாக முடிந்தது.' });
+  }
+  if (req.method === 'POST' && pathname === '/api/admin/login') {
+    if (!checkOrigin(req)) return fail(res, 403, 'பாதுகாப்பு சரிபார்ப்பு தோல்வியடைந்தது.');
+    if (!rateLimit(req, 'admin-login', 5, 15 * 60 * 1000)) return fail(res, 429, 'பலமுறை முயற்சி. 15 நிமிடங்கள் கழித்து முயற்சிக்கவும்.');
+    const b = await readBody(req);
+    let admin = null;
+    if (process.env.ADMIN_USERNAME && process.env.ADMIN_SALT && process.env.ADMIN_PASSWORD_HASH) admin = { username: process.env.ADMIN_USERNAME, salt: process.env.ADMIN_SALT, passwordHash: process.env.ADMIN_PASSWORD_HASH };
+    else if (fs.existsSync(ADMIN_FILE)) admin = JSON.parse(fs.readFileSync(ADMIN_FILE, 'utf8'));
+    if (!admin) return fail(res, 503, 'Admin கணக்கு அமைக்கப்படவில்லை. Hosting Environment Variables-ல் ADMIN_USERNAME, ADMIN_SALT, ADMIN_PASSWORD_HASH அமைக்கவும்.');
+    const username = clean(b.username, 80); const password = String(b.password || '');
+    if (username !== admin.username || !(await verifyPassword(password, admin.salt, admin.passwordHash))) return fail(res, 401, 'பயனர் பெயர் அல்லது கடவுச்சொல் தவறானது.');
+    const csrf = setSession(res, 'admin', 'admin');
+    return json(res, 200, { ok: true, csrf, message: 'Admin Login வெற்றி.' });
+  }
+
+  if (req.method === 'POST' && pathname === '/api/member/logout') {
+    const session = requireSession(req, res, 'member'); if (!session) return;
+    clearSession(res, session.token); return json(res, 200, { ok: true });
+  }
+  if (req.method === 'POST' && pathname === '/api/admin/logout') {
+    const session = requireSession(req, res, 'admin'); if (!session) return;
+    clearSession(res, session.token); return json(res, 200, { ok: true });
+  }
+  if (req.method === 'GET' && pathname === '/api/member/me') {
+    const session = requireSession(req, res, 'member'); if (!session) return;
+    const member = store.members.find(m => m.id === session.userId);
+    if (!member) return fail(res, 404, 'உறுப்பினர் பதிவு கிடைக்கவில்லை.');
+    const safe = safeMember(member);
+    const pendingRenewal = store.renewals.some(r => r.memberId === member.id && r.status === 'pending');
+    const expiresAt = member.cardExpiresAt ? new Date(member.cardExpiresAt).getTime() : 0;
+    const renewalEligible = !expiresAt || expiresAt <= Date.now() + 30 * 24 * 60 * 60 * 1000;
+    const renewalHistory = store.renewals.filter(r => r.memberId === member.id).sort((a,b) => b.createdAt.localeCompare(a.createdAt)).map(r => ({ amount:r.amount, transactionId:r.transactionId, status:r.status, createdAt:r.createdAt, approvedAt:r.approvedAt || null }));
+    return json(res, 200, { ok: true, member: safe, active: safe.cardActive, notices: uniqueNotices(store.notices).map(publicNotice), pendingRenewal, renewalEligible, renewalHistory });
+  }
+  if (req.method === 'GET' && pathname === '/api/member/directory') {
+    const session = requireSession(req, res, 'member'); if (!session) return;
+    const member = store.members.find(m => m.id === session.userId);
+    if (!member || member.status !== 'approved' || !member.cardExpiresAt || new Date(member.cardExpiresAt).getTime() <= Date.now()) return fail(res, 403, 'செயலில் உள்ள 4 மாத உறுப்பினர் அட்டை கொண்ட உறுப்பினர்கள் மட்டுமே பட்டியலைப் பார்க்க முடியும்.');
+    const members = store.members.filter(m => m.status === 'approved' && m.directoryVisible === true && m.cardExpiresAt && new Date(m.cardExpiresAt).getTime() > Date.now()).map(m => ({ memberNumber: m.memberNumber, name: m.name, district: m.district, active: true }));
+    return json(res, 200, { ok: true, members });
+  }
+  if (req.method === 'POST' && pathname === '/api/member/directory-visibility') {
+    const session = requireSession(req, res, 'member'); if (!session) return;
+    const member = store.members.find(m => m.id === session.userId);
+    if (!member || member.status !== 'approved') return fail(res, 403, 'அங்கீகரிக்கப்பட்ட உறுப்பினர்கள் மட்டுமே இந்த அமைப்பை மாற்ற முடியும்.');
+    const b = await readBody(req);
+    if (typeof b.visible !== 'boolean') return fail(res, 400, 'சரியான தேர்வை வழங்கவும்.');
+    member.directoryVisible = b.visible; await persist();
+    return json(res, 200, { ok:true, directoryVisible:member.directoryVisible, message:member.directoryVisible ? 'உங்கள் பெயர் உறுப்பினர் பட்டியலில் காட்டப்படும்.' : 'உங்கள் பெயர் உறுப்பினர் பட்டியலில் இருந்து மறைக்கப்பட்டது.' });
+  }
+
+  if (req.method === 'POST' && pathname === '/api/member/renew') {
+    const session = requireSession(req, res, 'member'); if (!session) return;
+    const member = store.members.find(m => m.id === session.userId);
+    if (!member || member.status !== 'approved') return fail(res, 403, 'உறுப்பினர் பதிவு அங்கீகரிக்கப்பட்டிருக்க வேண்டும்.');
+    const b = await readBody(req); const txn = clean(b.txn, 100);
+    if (!txn) return fail(res, 400, 'UPI Transaction ID அவசியம்.');
+    const activeExpiry = member.cardExpiresAt ? new Date(member.cardExpiresAt).getTime() : 0;
+    if (activeExpiry > Date.now() + 30 * 24 * 60 * 60 * 1000) return fail(res, 409, `உங்கள் அட்டை ${new Date(activeExpiry).toLocaleDateString('ta-IN')} வரை செல்லுபடியாக உள்ளது. முடிவதற்கு 30 நாட்கள் முன்பே Renewal செய்யலாம்.`);
+    if (store.members.some(m => m.transactionId === txn) || store.renewals.some(r => r.transactionId === txn)) return fail(res, 409, 'இந்த Transaction ID ஏற்கனவே பயன்படுத்தப்பட்டுள்ளது.');
+    if (store.renewals.some(r => r.memberId === member.id && r.status === 'pending')) return fail(res, 409, 'ஏற்கனவே ஒரு Renewal கோரிக்கை நிலுவையில் உள்ளது.');
+    const renewal = { id: crypto.randomUUID(), memberId: member.id, transactionId: txn, amount: 500, status: 'pending', createdAt: new Date().toISOString() };
+    store.renewals.push(renewal); await persist();
+    return json(res, 201, { ok: true, message: 'Renewal கோரிக்கை நிர்வாகி சரிபார்ப்பிற்காக அனுப்பப்பட்டது.' });
+  }
+
+  if (req.method === 'GET' && pathname === '/api/admin/data') {
+    const session = requireSession(req, res, 'admin'); if (!session) return;
+    const members = [...store.members].sort((a,b) => b.createdAt.localeCompare(a.createdAt)).map(m => ({ ...safeMember(m), transactionId: m.transactionId, notes: m.notes, whatsappConsent: m.whatsappConsent === true, whatsappReceiptStatus: m.whatsappReceiptStatus || 'not_sent', whatsappReceiptSentAt: m.whatsappReceiptSentAt || null }));
+    const renewals = store.renewals.map(r => ({ ...r, whatsappReceiptStatus: r.whatsappReceiptStatus || 'not_sent', whatsappReceiptSentAt: r.whatsappReceiptSentAt || null, member: (() => { const m = store.members.find(x => x.id === r.memberId); return m ? { id:m.id, name:m.name, phone:m.phone, memberNumber:m.memberNumber, district:m.district, whatsappConsent:m.whatsappConsent === true } : null; })() }));
+    return json(res, 200, { ok: true, members, renewals, notices: uniqueNotices(store.notices).map(publicNotice), officeBearers: [...store.officeBearers].map(publicOfficeBearer), whatsappConfigured: whatsappConfiguration().configured });
+  }
+  const approveMatch = pathname.match(/^\/api\/admin\/members\/([a-f0-9-]+)\/(approve|reject)$/i);
+  if (req.method === 'POST' && approveMatch) {
+    const session = requireSession(req, res, 'admin'); if (!session) return;
+    const member = store.members.find(m => m.id === approveMatch[1]); if (!member) return fail(res, 404, 'உறுப்பினர் கிடைக்கவில்லை.');
+    if (approveMatch[2] === 'reject') { if (member.status !== 'pending') return fail(res, 409, 'இந்த விண்ணப்பம் ஏற்கனவே பரிசீலிக்கப்பட்டுள்ளது.'); member.status = 'rejected'; await persist(); return json(res, 200, { ok:true, message:'விண்ணப்பம் நிராகரிக்கப்பட்டது.' }); }
+    if (member.status !== 'pending') return fail(res, 409, 'இந்த விண்ணப்பம் ஏற்கனவே பரிசீலிக்கப்பட்டுள்ளது.');
+    member.status = 'approved'; member.approvedAt = new Date().toISOString();
+    if (!member.memberNumber) member.memberNumber = 'TNH-' + String(store.members.filter(m => m.memberNumber).length + 1).padStart(6, '0');
+    if (member.paidAmount === 600) { member.cardIssuedAt = member.approvedAt; member.cardExpiresAt = addCalendarMonths(new Date(member.approvedAt), 4).toISOString(); }
+    await persist();
+    const receipt = await sendWhatsAppReceipt(member, { type: 'புதிய உறுப்பினர் கட்டணம்', amount: member.paidAmount, transactionId: member.transactionId, cardExpiresAt: member.cardExpiresAt });
+    await saveWhatsAppReceiptStatus(member, receipt);
+    return json(res, 200, { ok:true, message: member.paidAmount === 600 ? 'உறுப்பினர் அங்கீகரிக்கப்பட்டு 4 மாத அட்டை வழங்கப்பட்டது.' : 'உறுப்பினர் பதிவு அங்கீகரிக்கப்பட்டது. அட்டை பெற ₹500 நலநிதி செலுத்தி Renewal கோரவும்.', whatsapp: receipt });
+  }
+  const memberReceiptRetry = pathname.match(/^\/api\/admin\/members\/([a-f0-9-]+)\/whatsapp-receipt$/i);
+  if (req.method === 'POST' && memberReceiptRetry) {
+    const session = requireSession(req, res, 'admin'); if (!session) return;
+    const member = store.members.find(m => m.id === memberReceiptRetry[1]);
+    if (!member || member.status !== 'approved') return fail(res, 404, 'அங்கீகரிக்கப்பட்ட உறுப்பினர் கிடைக்கவில்லை.');
+    if (member.whatsappReceiptStatus === 'sent') return fail(res, 409, 'WhatsApp ரசீது ஏற்கனவே அனுப்பப்பட்டுள்ளது.');
+    const receipt = await sendWhatsAppReceipt(member, { type: 'புதிய உறுப்பினர் கட்டணம்', amount: member.paidAmount, transactionId: member.transactionId, cardExpiresAt: member.cardExpiresAt });
+    await saveWhatsAppReceiptStatus(member, receipt);
+    return json(res, receipt.sent ? 200 : 502, { ok: receipt.sent, whatsapp: receipt, message: receipt.sent ? 'WhatsApp ரசீது அனுப்பப்பட்டது.' : 'WhatsApp அனுப்ப முடியவில்லை. அமைப்புகளைச் சரிபார்த்து மீண்டும் முயற்சிக்கவும்.' });
+  }
+
+  const renewalMatch = pathname.match(/^\/api\/admin\/renewals\/([a-f0-9-]+)\/(approve|reject)$/i);
+  if (req.method === 'POST' && renewalMatch) {
+    const session = requireSession(req, res, 'admin'); if (!session) return;
+    const renewal = store.renewals.find(r => r.id === renewalMatch[1]); if (!renewal) return fail(res, 404, 'Renewal கோரிக்கை கிடைக்கவில்லை.');
+    if (renewal.status !== 'pending') return fail(res, 409, 'இந்த Renewal ஏற்கனவே பரிசீலிக்கப்பட்டுள்ளது.');
+    const member = store.members.find(m => m.id === renewal.memberId); if (!member) return fail(res, 404, 'உறுப்பினர் கிடைக்கவில்லை.');
+    if (renewalMatch[2] === 'reject') renewal.status = 'rejected';
+    else {
+      const now = new Date(); const oldExpiry = member.cardExpiresAt ? new Date(member.cardExpiresAt) : now;
+      const start = oldExpiry > now ? oldExpiry : now;
+      member.cardIssuedAt = member.cardIssuedAt || now.toISOString();
+      member.cardExpiresAt = addCalendarMonths(start, 4).toISOString();
+      renewal.status = 'approved'; renewal.approvedAt = now.toISOString();
+    }
+    await persist();
+    if (renewalMatch[2] === 'approve') {
+      const receipt = await sendWhatsAppReceipt(member, { type: '4 மாத அட்டை Renewal', amount: renewal.amount, transactionId: renewal.transactionId, cardExpiresAt: member.cardExpiresAt });
+      renewal.whatsappReceiptStatus = receipt.sent ? 'sent' : (receipt.reason || 'failed');
+      renewal.whatsappReceiptSentAt = receipt.sent ? new Date().toISOString() : null;
+      renewal.whatsappMessageId = receipt.sent ? receipt.messageId : null;
+      await persist();
+      return json(res, 200, { ok:true, message: '4 மாத உறுப்பினர் அட்டை Renewal செய்யப்பட்டது.', whatsapp: receipt });
+    }
+    return json(res, 200, { ok:true, message: 'Renewal கோரிக்கை நிராகரிக்கப்பட்டது.' });
+  }
+  const renewalReceiptRetry = pathname.match(/^\/api\/admin\/renewals\/([a-f0-9-]+)\/whatsapp-receipt$/i);
+  if (req.method === 'POST' && renewalReceiptRetry) {
+    const session = requireSession(req, res, 'admin'); if (!session) return;
+    const renewal = store.renewals.find(r => r.id === renewalReceiptRetry[1]);
+    if (!renewal || renewal.status !== 'approved') return fail(res, 404, 'அங்கீகரிக்கப்பட்ட Renewal கிடைக்கவில்லை.');
+    if (renewal.whatsappReceiptStatus === 'sent') return fail(res, 409, 'WhatsApp ரசீது ஏற்கனவே அனுப்பப்பட்டுள்ளது.');
+    const member = store.members.find(m => m.id === renewal.memberId); if (!member) return fail(res, 404, 'உறுப்பினர் கிடைக்கவில்லை.');
+    const receipt = await sendWhatsAppReceipt(member, { type: '4 மாத அட்டை Renewal', amount: renewal.amount, transactionId: renewal.transactionId, cardExpiresAt: member.cardExpiresAt });
+    renewal.whatsappReceiptStatus = receipt.sent ? 'sent' : (receipt.reason || 'failed');
+    renewal.whatsappReceiptSentAt = receipt.sent ? new Date().toISOString() : null;
+    renewal.whatsappMessageId = receipt.sent ? receipt.messageId : null;
+    await persist();
+    return json(res, receipt.sent ? 200 : 502, { ok: receipt.sent, whatsapp: receipt, message: receipt.sent ? 'WhatsApp ரசீது அனுப்பப்பட்டது.' : 'WhatsApp அனுப்ப முடியவில்லை. அமைப்புகளைச் சரிபார்த்து மீண்டும் முயற்சிக்கவும்.' });
+  }
+  if (req.method === 'POST' && pathname === '/api/admin/notices') {
+    const session = requireSession(req, res, 'admin'); if (!session) return;
+    const b = await readBody(req); const title = clean(b.title, 140), body = clean(b.body, 2500);
+    if (!title || !body) return fail(res, 400, 'அறிவிப்பு தலைப்பு மற்றும் விவரங்களை நிரப்பவும்.');
+    const key = value => String(value || '').normalize('NFKC').toLocaleLowerCase('ta-IN').replace(/\s+/g,' ').trim();
+    if (store.notices.some(n => key(n.title) === key(title) && key(n.body) === key(body))) return fail(res, 409, 'இதுபோன்ற அறிவிப்பு ஏற்கனவே உள்ளது. அதே தகவலை மீண்டும் வெளியிடவில்லை.');
+    const notice = { id: crypto.randomUUID(), title, body, createdAt: new Date().toISOString() };
+    store.notices.push(notice); await persist(); return json(res, 201, { ok:true, notice:publicNotice(notice) });
+  }
+  if (req.method === 'POST' && pathname === '/api/admin/office-bearers') {
+    const session = requireSession(req, res, 'admin'); if (!session) return;
+    const b = await readBody(req);
+    const name = clean(b.name, 100), position = clean(b.position, 100), district = clean(b.district, 60), level = clean(b.level, 20), phone = clean(b.phone, 15);
+    if (!name || !position || !['state','district'].includes(level) || (level === 'district' && !districts.includes(district)) || (phone && !validPhone(phone))) return fail(res, 400, 'பெயர், பொறுப்பு, சரியான நிர்வாக நிலை மற்றும் சரியான 10 இலக்க மொபைல் எண்ணை உள்ளிடவும்.');
+    if (store.officeBearers.some(o => o.level === level && o.name.normalize('NFKC').toLocaleLowerCase('ta-IN') === name.normalize('NFKC').toLocaleLowerCase('ta-IN') && o.position.normalize('NFKC').toLocaleLowerCase('ta-IN') === position.normalize('NFKC').toLocaleLowerCase('ta-IN') && (level !== 'district' || o.district === district))) return fail(res, 409, 'இந்த நிர்வாகி விவரம் ஏற்கனவே பட்டியலில் உள்ளது.');
+    const officer = { id: crypto.randomUUID(), name, position, district: level === 'district' ? district : '', level, phone, createdAt: new Date().toISOString() };
+    store.officeBearers.push(officer); await persist();
+    return json(res, 201, { ok:true, officeBearer:publicOfficeBearer(officer) });
+  }
+  const deleteOfficer = pathname.match(/^\/api\/admin\/office-bearers\/([a-f0-9-]+)$/i);
+  if (req.method === 'DELETE' && deleteOfficer) {
+    const session = requireSession(req, res, 'admin'); if (!session) return;
+    store.officeBearers = store.officeBearers.filter(o => o.id !== deleteOfficer[1]); await persist(); return json(res, 200, { ok:true });
+  }
+
+  const deleteNotice = pathname.match(/^\/api\/admin\/notices\/([a-f0-9-]+)$/i);
+  if (req.method === 'DELETE' && deleteNotice) {
+    const session = requireSession(req, res, 'admin'); if (!session) return;
+    store.notices = store.notices.filter(n => n.id !== deleteNotice[1]); await persist(); return json(res, 200, { ok:true });
+  }
+  return fail(res, 404, 'இந்த API முகவரி கிடைக்கவில்லை.');
+}
+
+const mime = { '.html':'text/html; charset=utf-8', '.css':'text/css; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.jpg':'image/jpeg', '.jpeg':'image/jpeg', '.png':'image/png', '.svg':'image/svg+xml', '.ico':'image/x-icon', '.txt':'text/plain; charset=utf-8' };
+const server = http.createServer(async (req, res) => {
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.setHeader('Content-Security-Policy', "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:");
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  try {
+    const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+    if (url.pathname.startsWith('/api/')) return await api(req, res, decodeURIComponent(url.pathname));
+    if (req.method !== 'GET' && req.method !== 'HEAD') return fail(res, 405, 'Method not allowed.');
+    let pathname = decodeURIComponent(url.pathname);
+    if (pathname === '/') pathname = '/index.html';
+    if (pathname.startsWith('/data/') || ['/server.js','/setup-admin.js','/README.txt','/README_TAMIL.txt','/.gitignore','/.env','/.env.example'].includes(pathname)) return fail(res, 404, 'File not found');
+    const filePath = path.resolve(ROOT, '.' + pathname);
+    if (!filePath.startsWith(ROOT + path.sep)) return fail(res, 403, 'Forbidden');
+    fs.stat(filePath, (err, stat) => {
+      if (err || !stat.isFile()) { res.writeHead(404, { 'Content-Type':'text/plain; charset=utf-8' }); return res.end('404 - File not found'); }
+      res.writeHead(200, { 'Content-Type': mime[path.extname(filePath).toLowerCase()] || 'application/octet-stream', 'X-Content-Type-Options':'nosniff', 'Cache-Control':'no-store' });
+      if (req.method === 'HEAD') return res.end();
+      fs.createReadStream(filePath).pipe(res);
+    });
+  } catch (error) {
+    console.error(error);
+    if (!res.headersSent) fail(res, 500, error.message === 'Invalid JSON' ? 'சரியான JSON தரவை அனுப்பவும்.' : 'சர்வர் பிழை. மீண்டும் முயற்சிக்கவும்.');
+    else res.end();
+  }
+});
+initializeStore().then(() => server.listen(PORT, '0.0.0.0', () => console.log(`TN NHMEF website running on port ${PORT}`))).catch(error => { console.error('Database initialization failed:', error); process.exit(1); });

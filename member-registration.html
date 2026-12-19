@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ta"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="TN NHMEF உறுப்பினர் பதிவு"><title>உறுப்பினர் பதிவு | TN NHMEF</title><link rel="icon" href="assets/logo.jpg"><link rel="stylesheet" href="assets/site.css"></head>
+<body class="inner-page">
+<header class="inner-header"><div class="site-wrap inner-header-row"><a class="inner-brand" href="index.html"><img src="assets/logo.jpg" alt="TN NHMEF"><span><strong>தமிழ்நாடு NHM பணியாளர்கள் கூட்டமைப்பு</strong><small>TAMIL NADU NHM EMPLOYEES FEDERATION</small></span></a><a class="back-link" href="index.html">← முகப்பு</a></div></header>
+<main class="form-page site-wrap">
+  <div class="page-title-row"><div><div class="section-label">MEMBERSHIP APPLICATION</div><h1>உறுப்பினர் பதிவு</h1><p>கட்டணத்தைத் தேர்வு செய்து, செலுத்திய விவரங்களைப் பதிவு செய்யவும்.</p></div><div class="process-tag">புதிய உறுப்பினர் விண்ணப்பம்</div></div>
+  <div class="step-track"><div class="step active" id="step1"><b>01</b><span>கட்டணத் தேர்வு</span></div><div class="step" id="step2"><b>02</b><span>பணம் செலுத்துதல்</span></div><div class="step" id="step3"><b>03</b><span>விண்ணப்பம்</span></div></div>
+  <section class="form-panel" id="planSection"><div class="panel-heading"><div><div class="section-label">STEP 01</div><h2>உறுப்பினர் கட்டணத்தைத் தேர்வு செய்யவும்</h2></div></div>
+    <div class="plan-options">
+      <label class="plan-option"><input type="radio" name="membershipPlan" value="registration"><span class="plan-option-copy"><strong>உறுப்பினர் பதிவு மட்டும்</strong><small>4 மாத உறுப்பினர் அட்டை இதில் சேராது.</small></span><span class="plan-price">₹100</span></label>
+      <label class="plan-option plan-option-featured"><input type="radio" name="membershipPlan" value="registration_card"><span class="plan-option-copy"><strong>பதிவு + 4 மாத உறுப்பினர் அட்டை</strong><small>₹100 பதிவு கட்டணம் + ₹500 நலன் மற்றும் குடும்பப் பாதுகாப்பு நிதி.</small></span><span class="plan-price">₹600</span></label>
+    </div>
+    <div class="form-actions"><span class="form-help">பின்னர் ₹500 செலுத்தி 4 மாத அட்டையைப் பெறலாம்.</span><button class="btn btn-primary" id="continuePayment" type="button">தொடரவும் →</button></div>
+  </section>
+
+  <section class="form-panel hidden" id="paymentSection"><div class="panel-heading"><div><div class="section-label">STEP 02</div><h2>கட்டண விவரங்கள்</h2></div><div class="selected-plan" id="selectedPlanText"></div></div>
+    <div class="payment-grid"><div class="qr-panel"><img class="payment-qr" src="assets/upi-qr.jpg" alt="TN NHMEF UPI QR Code"><p>எந்த UPI செயலி மூலமாகவும் QR Code-ஐ Scan செய்து தேர்வு செய்த தொகையைச் செலுத்தவும்.</p></div><div class="bank-panel"><h3>வங்கி விவரங்கள்</h3><dl class="bank-details"><div><dt>வங்கி</dt><dd>Canara Bank</dd></div><div><dt>கணக்கு எண்</dt><dd>110068167065</dd></div><div><dt>IFSC</dt><dd>CNRB0001020</dd></div><div><dt>கிளை</dt><dd>Theni</dd></div><div><dt>UPI ID</dt><dd>tnnhmemployeesfederation@okhdfcbank</dd></div></dl></div></div>
+    <div class="payment-warning"><strong>முக்கியம்</strong><p>பணம் செலுத்திய Transaction ID-ஐ விண்ணப்பத்தில் பதிவு செய்ய வேண்டும். வங்கி / UPI கணக்கில் தொகை வந்ததை நிர்வாகம் சரிபார்த்த பிறகே விண்ணப்பம் அங்கீகரிக்கப்படும்.</p></div>
+    <div class="form-actions"><span class="form-help">பணம் செலுத்திய பிறகு தொடரவும்.</span><button class="btn btn-primary" id="paidContinue" type="button">பணம் செலுத்திவிட்டேன் – விண்ணப்பம் →</button></div>
+  </section>
+
+  <section class="form-panel hidden" id="formSection"><div class="panel-heading"><div><div class="section-label">STEP 03</div><h2>உறுப்பினர் விண்ணப்ப விவரங்கள்</h2><p id="formPlanText" class="selected-plan"></p></div></div>
+    <form id="joinForm" class="application-form">
+      <label class="field">முழுப் பெயர் <em>*</em><input required name="name" maxlength="100" placeholder="உங்கள் முழுப் பெயர்"></label>
+      <label class="field">மொபைல் / WhatsApp எண் <em>*</em><input required name="phone" inputmode="numeric" pattern="[6-9][0-9]{9}" maxlength="10" placeholder="10 இலக்க எண்"></label>
+      <label class="field">மாவட்டம் <em>*</em><select required name="district" id="districtSelect"><option value="">மாவட்டத்தைத் தேர்வு செய்யவும்</option></select></label>
+      <label class="field">பணிபுரியும் இடம் <em>*</em><input required name="workplace" maxlength="150" placeholder="மருத்துவமனை / PHC / அலுவலகம்"></label>
+      <label class="field">பதவி / பணி<input name="role" maxlength="100" placeholder="பணியின் பெயர்"></label>
+      <label class="field">மின்னஞ்சல்<input name="email" type="email" maxlength="120" placeholder="விருப்பம்"></label>
+      <label class="field">செலுத்திய தொகை<input id="paidAmountDisplay" readonly></label>
+      <label class="field">UPI Transaction ID <em>*</em><input required name="txn" maxlength="100" placeholder="பரிவர்த்தனை எண்"></label>
+      <label class="field">கடவுச்சொல் <em>*</em><input required name="password" type="password" minlength="8" maxlength="128" autocomplete="new-password" placeholder="குறைந்தது 8 எழுத்துகள்"></label>
+      <label class="field">கடவுச்சொல் உறுதி <em>*</em><input required name="confirmPassword" type="password" minlength="8" maxlength="128" autocomplete="new-password" placeholder="மீண்டும் உள்ளிடவும்"></label>
+      <label class="field field-wide">கூடுதல் குறிப்பு<input name="notes" maxlength="600" placeholder="விருப்பம்"></label>
+      <label class="consent-row field-wide"><input type="checkbox" required><span>நான் அளித்துள்ள விவரங்கள் சரியானவை. செலுத்திய கட்டணத்தை நிர்வாகம் சரிபார்த்த பிறகே விண்ணப்பம் அங்கீகரிக்கப்படும் என்பதை ஏற்கிறேன்.</span></label>
+      <label class="consent-row field-wide"><input type="checkbox" name="whatsappConsent" value="yes"><span>WhatsApp மூலம் கட்டண ரசீது மற்றும் விண்ணப்ப நிலைத் தகவல்களைப் பெற விரும்புகிறேன். <small>(விருப்பம்)</small></span></label>
+      <label class="consent-row field-wide"><input type="checkbox" name="directoryConsent" value="yes"><span>எனது பெயர், உறுப்பினர் எண் மற்றும் மாவட்டம் உறுப்பினர் பட்டியலில் காட்டப்பட சம்மதிக்கிறேன். <small>(விருப்பம்)</small></span></label>
+      <div class="field-wide submit-row"><button class="btn btn-primary" type="submit" id="submitJoin">விண்ணப்பத்தைச் சமர்ப்பிக்கவும்</button><p id="formMsg" class="message" role="status" aria-live="polite"></p></div>
+    </form>
+  </section>
+</main>
+<footer class="inner-footer"><div class="site-wrap">தமிழ்நாடு NHM பணியாளர்கள் கூட்டமைப்பு · TN NHMEF</div></footer>
+<script src="assets/registration.js" defer></script></body></html>

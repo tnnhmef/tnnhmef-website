@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: tnnhmef-website
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: ADMIN_USERNAME
+        sync: false
+      - key: ADMIN_SALT
+        sync: false
+      - key: ADMIN_PASSWORD_HASH
+        sync: false
