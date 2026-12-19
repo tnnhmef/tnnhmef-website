@@ -131,7 +131,7 @@ function readBody(req) {
 }
 function clean(v, max = 250) { return String(v ?? '').trim().slice(0, max); }
 function safeMember(m) {
-  return { id: m.id, memberNumber: m.memberNumber, name: m.name, phone: m.phone, district: m.district, workplace: m.workplace, role: m.role, email: m.email, status: m.status, paidAmount: m.paidAmount, directoryVisible: m.directoryVisible === true, createdAt: m.createdAt, approvedAt: m.approvedAt, cardIssuedAt: m.cardIssuedAt, cardExpiresAt: m.cardExpiresAt, cardActive: Boolean(m.status === 'approved' && m.cardExpiresAt && new Date(m.cardExpiresAt).getTime() > Date.now()) };
+  return { id: m.id, memberNumber: m.memberNumber, name: m.name, fatherName: m.fatherName || '', dateOfBirth: m.dateOfBirth || '', gender: m.gender || '', address: m.address || '', phone: m.phone, district: m.district, workplace: m.workplace, role: m.role, email: m.email, status: m.status, paidAmount: m.paidAmount, directoryVisible: m.directoryVisible === true, createdAt: m.createdAt, approvedAt: m.approvedAt, cardIssuedAt: m.cardIssuedAt, cardExpiresAt: m.cardExpiresAt, cardActive: Boolean(m.status === 'approved' && m.cardExpiresAt && new Date(m.cardExpiresAt).getTime() > Date.now()) };
 }
 function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
   return new Promise((resolve, reject) => crypto.scrypt(password, salt, 64, (err, key) => err ? reject(err) : resolve({ salt, hash: key.toString('hex') })));
@@ -212,20 +212,20 @@ async function api(req, res, pathname) {
     if (!rateLimit(req, 'register', 5)) return fail(res, 429, 'பலமுறை முயற்சி செய்யப்பட்டுள்ளது. சிறிது நேரம் கழித்து முயற்சிக்கவும்.');
     const b = await readBody(req);
     const name = clean(b.name, 100), phone = clean(b.phone, 10), district = clean(b.district, 60), workplace = clean(b.workplace, 150);
-    const role = clean(b.role, 100), email = clean(b.email, 120), txn = clean(b.txn, 100), notes = clean(b.notes, 600), password = String(b.password || '');
-    const plans = { registration: 100, registration_card: 600 };
+    const role = clean(b.role, 100), email = clean(b.email, 120), fatherName = clean(b.fatherName, 100), dateOfBirth = clean(b.dateOfBirth, 20), gender = clean(b.gender, 20), address = clean(b.address, 300), txn = clean(b.txn, 100), notes = clean(b.notes, 600), password = String(b.password || '');
+    const plans = { registration: 100, registration_card: 500 };
     const membershipPlan = clean(b.membershipPlan, 40);
     const paidAmount = plans[membershipPlan];
     const whatsappConsent = b.whatsappConsent === 'yes';
     const directoryVisible = b.directoryConsent === 'yes';
-    if (!name || !validPhone(phone) || !districts.includes(district) || !workplace || !txn || !paidAmount || password.length < 8 || password.length > 128) return fail(res, 400, 'அனைத்து கட்டாய விவரங்களையும் சரியாக நிரப்பவும். கடவுச்சொல் குறைந்தது 8 எழுத்துகள் இருக்க வேண்டும்.');
+    if (!name || !validPhone(phone) || !districts.includes(district) || !workplace || !paidAmount || password.length < 8 || password.length > 128) return fail(res, 400, 'அனைத்து கட்டாய விவரங்களையும் சரியாக நிரப்பவும். கடவுச்சொல் குறைந்தது 8 எழுத்துகள் இருக்க வேண்டும்.');
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail(res, 400, 'மின்னஞ்சல் முகவரி சரியானதாக இல்லை.');
     if (store.members.some(m => m.phone === phone)) return fail(res, 409, 'இந்த மொபைல் எண் ஏற்கனவே பதிவு செய்யப்பட்டுள்ளது. Member Login செய்யவும்.');
-    if (store.members.some(m => m.transactionId === txn) || store.renewals.some(r => r.transactionId === txn)) return fail(res, 409, 'இந்த Transaction ID ஏற்கனவே பயன்படுத்தப்பட்டுள்ளது. சரியான Transaction ID-ஐ உள்ளிடவும்.');
+    if (txn && (store.members.some(m => m.transactionId === txn) || store.renewals.some(r => r.transactionId === txn))) return fail(res, 409, 'இந்த Transaction ID ஏற்கனவே பயன்படுத்தப்பட்டுள்ளது. சரியான Transaction ID-ஐ உள்ளிடவும்.');
     const pass = await hashPassword(password);
-    const member = { id: crypto.randomUUID(), memberNumber: null, name, phone, district, workplace, role, email, membershipPlan, paidAmount, transactionId: txn, whatsappConsent, directoryVisible, notes, passwordSalt: pass.salt, passwordHash: pass.hash, status: 'pending', createdAt: new Date().toISOString(), approvedAt: null, cardIssuedAt: null, cardExpiresAt: null, whatsappReceiptStatus: 'not_sent', whatsappReceiptSentAt: null };
+    const member = { id: crypto.randomUUID(), memberNumber: null, name, fatherName, dateOfBirth, gender, address, phone, district, workplace, role, email, membershipPlan, paidAmount, transactionId: txn, whatsappConsent, directoryVisible, notes, passwordSalt: pass.salt, passwordHash: pass.hash, status: 'pending', createdAt: new Date().toISOString(), approvedAt: null, cardIssuedAt: null, cardExpiresAt: null, whatsappReceiptStatus: 'not_sent', whatsappReceiptSentAt: null };
     store.members.push(member); await persist();
-    return json(res, 201, { ok: true, message: 'உங்கள் விண்ணப்பம் பெறப்பட்டது. நிர்வாகி கட்டணத்தைச் சரிபார்த்து ஒப்புதல் அளித்த பிறகு Login செய்யலாம்.', reference: 'TNH-' + member.id.slice(0, 8).toUpperCase() });
+    return json(res, 201, { ok: true, message: 'உங்கள் விண்ணப்பம் பெறப்பட்டது. பதிவு செய்த மொபைல் எண் மற்றும் கடவுச்சொல் மூலம் Member Login செய்யலாம். ₹500 விண்ணப்பத்திற்கு நிர்வாக ஒப்புதல் பெற்ற பிறகே Member ID மற்றும் அட்டை வழங்கப்படும்.', reference: 'TNH-' + member.id.slice(0, 8).toUpperCase() });
   }
 
   if (req.method === 'POST' && pathname === '/api/member/login') {
@@ -315,12 +315,12 @@ async function api(req, res, pathname) {
     if (approveMatch[2] === 'reject') { if (member.status !== 'pending') return fail(res, 409, 'இந்த விண்ணப்பம் ஏற்கனவே பரிசீலிக்கப்பட்டுள்ளது.'); member.status = 'rejected'; await persist(); return json(res, 200, { ok:true, message:'விண்ணப்பம் நிராகரிக்கப்பட்டது.' }); }
     if (member.status !== 'pending') return fail(res, 409, 'இந்த விண்ணப்பம் ஏற்கனவே பரிசீலிக்கப்பட்டுள்ளது.');
     member.status = 'approved'; member.approvedAt = new Date().toISOString();
-    if (!member.memberNumber) member.memberNumber = 'TNH-' + String(store.members.filter(m => m.memberNumber).length + 1).padStart(6, '0');
-    if (member.paidAmount === 600) { member.cardIssuedAt = member.approvedAt; member.cardExpiresAt = addCalendarMonths(new Date(member.approvedAt), 4).toISOString(); }
+    if (member.paidAmount === 500 && !member.memberNumber) member.memberNumber = 'TNH-' + String(store.members.filter(m => m.memberNumber).length + 1).padStart(6, '0');
+    if (member.paidAmount === 500) { member.cardIssuedAt = member.approvedAt; member.cardExpiresAt = addCalendarMonths(new Date(member.approvedAt), 4).toISOString(); }
     await persist();
     const receipt = await sendWhatsAppReceipt(member, { type: 'புதிய உறுப்பினர் கட்டணம்', amount: member.paidAmount, transactionId: member.transactionId, cardExpiresAt: member.cardExpiresAt });
     await saveWhatsAppReceiptStatus(member, receipt);
-    return json(res, 200, { ok:true, message: member.paidAmount === 600 ? 'உறுப்பினர் அங்கீகரிக்கப்பட்டு 4 மாத அட்டை வழங்கப்பட்டது.' : 'உறுப்பினர் பதிவு அங்கீகரிக்கப்பட்டது. அட்டை பெற ₹500 நலநிதி செலுத்தி Renewal கோரவும்.', whatsapp: receipt });
+    return json(res, 200, { ok:true, message: member.paidAmount === 500 ? 'உறுப்பினர் அங்கீகரிக்கப்பட்டு Member ID மற்றும் 4 மாத அட்டை வழங்கப்பட்டது.' : 'உறுப்பினர் பதிவு அங்கீகரிக்கப்பட்டது. அட்டை பெற ₹500 நலநிதி செலுத்தி Renewal கோரவும்.', whatsapp: receipt });
   }
   const memberReceiptRetry = pathname.match(/^\/api\/admin\/members\/([a-f0-9-]+)\/whatsapp-receipt$/i);
   if (req.method === 'POST' && memberReceiptRetry) {
@@ -345,6 +345,8 @@ async function api(req, res, pathname) {
       const start = oldExpiry > now ? oldExpiry : now;
       member.cardIssuedAt = member.cardIssuedAt || now.toISOString();
       member.cardExpiresAt = addCalendarMonths(start, 4).toISOString();
+      if (!member.memberNumber) member.memberNumber = 'TNH-' + String(store.members.filter(m => m.memberNumber).length + 1).padStart(6, '0');
+      member.welfareFundApprovedAt = now.toISOString();
       renewal.status = 'approved'; renewal.approvedAt = now.toISOString();
     }
     await persist();
@@ -354,7 +356,7 @@ async function api(req, res, pathname) {
       renewal.whatsappReceiptSentAt = receipt.sent ? new Date().toISOString() : null;
       renewal.whatsappMessageId = receipt.sent ? receipt.messageId : null;
       await persist();
-      return json(res, 200, { ok:true, message: '4 மாத உறுப்பினர் அட்டை Renewal செய்யப்பட்டது.', whatsapp: receipt });
+      return json(res, 200, { ok:true, message: member.memberNumber ? '4 மாத உறுப்பினர் அட்டை Renewal செய்யப்பட்டது.' : '₹500 நலநிதி ஒப்புதல் பெற்றது. Member ID மற்றும் 4 மாத அட்டை வழங்கப்பட்டது.', whatsapp: receipt });
     }
     return json(res, 200, { ok:true, message: 'Renewal கோரிக்கை நிராகரிக்கப்பட்டது.' });
   }
