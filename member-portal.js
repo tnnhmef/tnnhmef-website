@@ -79,7 +79,7 @@ function renderCard(member, active) {
   if (!active) { text(card, 'div', 'அங்கீகரிக்கப்பட்ட, செல்லுபடியாகும் 4 மாத அட்டை கிடைத்த பிறகு இங்கு டிஜிட்டல் அட்டை காண்பிக்கப்படும்.', 'tiny'); return; }
   const wrap = document.createElement('div'); wrap.className = 'card-id';
   const head = document.createElement('div'); head.className = 'card-head';
-  const img = document.createElement('img'); img.src = 'assets/logo.jpg'; img.alt = 'TN NHMEF Logo';
+  const img = document.createElement('img'); img.src = 'logo.jpg'; img.alt = 'TN NHMEF Logo';
   const title = document.createElement('div'); text(title, 'strong', 'தமிழ்நாடு NHM பணியாளர் கூட்டமைப்பு'); text(title, 'small', 'TN NHM EMPLOYEES FEDERATION');
   head.append(img, title); wrap.appendChild(head);
   text(wrap, 'div', member.name, 'card-name');
@@ -105,14 +105,14 @@ async function load() {
   const data = await api('/api/member/me');
   const member = data.member; currentMember = member;
   const status = $('#statusBox'); status.className = 'status';
-  if (member.status === 'pending') status.textContent = 'உங்கள் விண்ணப்பம் நிர்வாகி சரிபார்ப்பில் உள்ளது. அங்கீகாரம் கிடைத்ததும் உறுப்பினர் கணக்கு செயல்படும்.';
+  if (member.status === 'pending') status.textContent = 'உங்கள் விண்ணப்பம் நிர்வாகி சரிபார்ப்பில் உள்ளது. உங்கள் மொபைல் எண் மற்றும் கடவுச்சொல் மூலம் Login செய்து விவரங்களைப் பார்க்கலாம்.';
   else if (member.status === 'rejected') { status.classList.add('bad'); status.textContent = 'உங்கள் விண்ணப்பம் நிராகரிக்கப்பட்டுள்ளது. விவரங்களுக்கு கூட்டமைப்பு நிர்வாகியைத் தொடர்புகொள்ளவும்.'; }
   else if (data.active) { status.classList.add('good'); status.textContent = `உங்கள் உறுப்பினர் அட்டை செயலில் உள்ளது. செல்லுபடியாகும் கடைசி நாள்: ${date(member.cardExpiresAt)}.`; }
-  else status.textContent = 'உங்கள் உறுப்பினர் பதிவு அங்கீகரிக்கப்பட்டுள்ளது. தற்போது 4 மாத அட்டை செயலில் இல்லை. ₹500 Renewal செலுத்தி நிர்வாகி ஒப்புதல் பெறவும்.';
+  else status.textContent = member.paidAmount === 100 && !member.memberNumber ? '₹100 பதிவு மட்டும். Member ID அல்லது உறுப்பினர் அட்டை வழங்கப்படாது. ₹500 நலநிதி செலுத்தி நிர்வாக ஒப்புதல் பெற்றால் Member ID மற்றும் 4 மாத அட்டை கிடைக்கும்.' : 'உங்கள் பதிவு அங்கீகரிக்கப்பட்டுள்ளது. 4 மாத அட்டை தற்போது செயலில் இல்லை.';
 
   const profile = $('#profile'); profile.replaceChildren();
   addField(profile, 'உறுப்பினர் எண்', member.memberNumber || 'ஒதுக்கப்படவில்லை');
-  addField(profile, 'முழுப் பெயர்', member.name); addField(profile, 'மொபைல் எண்', member.phone);
+  addField(profile, 'முழுப் பெயர்', member.name); addField(profile, 'தந்தை / கணவர் பெயர்', member.fatherName); addField(profile, 'பிறந்த தேதி', member.dateOfBirth ? date(member.dateOfBirth) : '—'); addField(profile, 'பாலினம்', member.gender); addField(profile, 'முகவரி', member.address); addField(profile, 'மொபைல் எண்', member.phone);
   addField(profile, 'மாவட்டம்', member.district); addField(profile, 'பணிபுரியும் இடம்', member.workplace);
   addField(profile, 'பதவி / பணி', member.role); addField(profile, 'கணக்கு நிலை', member.status === 'pending' ? 'நிலுவை' : member.status === 'approved' ? 'அங்கீகரிக்கப்பட்டது' : 'நிராகரிக்கப்பட்டது');
   addField(profile, 'அட்டை செல்லுபடியாகும் நாள்', date(member.cardExpiresAt));
@@ -121,6 +121,7 @@ async function load() {
   const renewButton = $('#renewButton');
   renewButton.disabled = Boolean(data.pendingRenewal || member.status !== 'approved' || !data.renewalEligible);
   if (data.pendingRenewal) renewButton.textContent = 'Renewal கோரிக்கை நிலுவையில் உள்ளது';
+  else if (member.paidAmount === 100 && !member.memberNumber) { renewButton.textContent = '₹500 நலநிதி செலுத்தி Member ID / அட்டை பெற'; }
   else if (member.status !== 'approved') renewButton.textContent = 'முதலில் விண்ணப்ப அங்கீகாரம் தேவை';
   else if (!data.renewalEligible) renewButton.textContent = 'அட்டை காலாவதிக்கு 30 நாட்கள் முன் Renewal செய்யலாம்';
   else renewButton.textContent = 'Renewal கோரிக்கை அனுப்பு – ₹500';

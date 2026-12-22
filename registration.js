@@ -9,7 +9,7 @@ const api = async (url, options = {}) => {
 let selectedPlan = '';
 const planDetails = {
   registration: { amount: 100, label: 'பதிவு மட்டும்', card: false },
-  registration_card: { amount: 600, label: 'பதிவு + 4 மாத உறுப்பினர் அட்டை', card: true }
+  registration_card: { amount: 500, label: 'பதிவு + 4 மாத உறுப்பினர் அட்டை', card: true }
 };
 function setStep(active) {
   ['step1','step2','step3'].forEach((id,i) => $('#'+id).classList.toggle('active', i === active-1));
@@ -20,6 +20,10 @@ $('#continuePayment').addEventListener('click', () => {
   selectedPlan = choice.value;
   const plan = planDetails[selectedPlan];
   $('#selectedPlanText').textContent = `நீங்கள் தேர்வு செய்தது: ${plan.label} – ₹${plan.amount}`;
+  const upi = new URL('upi://pay');
+  upi.search = new URLSearchParams({ pa: 'tnnhmemployeesfederation@okhdfcbank', pn: 'TN NHM Employees Federation', am: String(plan.amount), cu: 'INR', tn: `TN NHMEF ${plan.label}` }).toString();
+  $('#openUpiPayment').href = upi.toString();
+  $('#openUpiPayment').setAttribute('aria-label', `₹${plan.amount} UPI மூலம் செலுத்தவும்`);
   $('#planSection').classList.add('hidden'); $('#paymentSection').classList.remove('hidden');
   setStep(2); window.scrollTo({top:0,behavior:'smooth'});
 });
@@ -31,10 +35,6 @@ $('#paidContinue').addEventListener('click', async () => {
   $('#paidAmountDisplay').value = `₹${plan.amount}`;
   setStep(3); window.scrollTo({top:0,behavior:'smooth'});
 });
-(async () => {
-  try { const data = await api('/api/districts'); data.districts.forEach(d => $('#districtSelect').add(new Option(d,d))); }
-  catch (e) { $('#formMsg').textContent = 'மாவட்ட விவரங்களை ஏற்ற முடியவில்லை. பக்கத்தை மீண்டும் திறக்கவும்.'; }
-})();
 $('#joinForm').addEventListener('submit', async e => {
   e.preventDefault();
   const form=e.currentTarget, message=$('#formMsg'), button=$('#submitJoin');
