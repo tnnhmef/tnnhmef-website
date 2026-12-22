@@ -54,3 +54,7 @@ DATABASE_URL அமைக்கப்பட்டால் உறுப்பி
 - assets/site.css – முழு Responsive வடிவமைப்பு
 
 முதல் முறையாக வெளியிடுவதற்கு முன் வங்கி கணக்கு, UPI ID, நிர்வாகிகள் விவரம் மற்றும் கட்டண விதிமுறைகள் அனைத்தையும் கூட்டமைப்பு நிர்வாகம் சரிபார்க்க வேண்டும்.
+
+
+ADMIN FORGOT USER ID / PASSWORD (GMAIL OTP)
+Render Environment-ல் ADMIN_RECOVERY_EMAIL, EMAIL_USER, EMAIL_APP_PASSWORD அமைக்கவும். EMAIL_APP_PASSWORD என்பது Google App Password; சாதாரண Gmail password அல்ல. npm install மூலம் nodemailer dependency நிறுவப்படும். OTP 10 நிமிடங்கள் மட்டுமே செல்லுபடியாகும். Password reset செய்தால் புதிய admin credentials PostgreSQL store-ல் பாதுகாப்பாக hash செய்து சேமிக்கப்படும்.

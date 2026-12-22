@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { URL } = require('node:url');
+const nodemailer = require('nodemailer');
 
 const ROOT = __dirname;
 
@@ -201,6 +202,32 @@ async function saveWhatsAppReceiptStatus(target, result) {
   await persist();
 }
 
+// Admin recovery codes are short-lived, single-use, rate-limited, and kept only in memory.
+const adminRecoveryCodes = new Map();
+function getAdminCredentials() {
+  if (store.adminCredentials?.username && store.adminCredentials?.salt && store.adminCredentials?.passwordHash) return store.adminCredentials;
+  if (process.env.ADMIN_USERNAME && process.env.ADMIN_SALT && process.env.ADMIN_PASSWORD_HASH) return { username: process.env.ADMIN_USERNAME, salt: process.env.ADMIN_SALT, passwordHash: process.env.ADMIN_PASSWORD_HASH };
+  if (fs.existsSync(ADMIN_FILE)) return JSON.parse(fs.readFileSync(ADMIN_FILE, 'utf8'));
+  return null;
+}
+function recoveryMailConfig() {
+  const user = process.env.EMAIL_USER || process.env.ADMIN_RECOVERY_EMAIL;
+  const pass = process.env.EMAIL_APP_PASSWORD;
+  const to = process.env.ADMIN_RECOVERY_EMAIL;
+  return { user, pass, to, configured: Boolean(user && pass && to) };
+}
+async function sendAdminRecoveryCode(to, code, action) {
+  const cfg = recoveryMailConfig();
+  if (!cfg.configured) throw new Error('Email OTP அமைக்கப்படவில்லை. Render Environment-ல் EMAIL_USER, EMAIL_APP_PASSWORD, ADMIN_RECOVERY_EMAIL அமைக்கவும்.');
+  const transporter = nodemailer.createTransport({ service: 'gmail', auth: { user: cfg.user, pass: cfg.pass } });
+  await transporter.sendMail({
+    from: `TN NHMEF Admin Recovery <${cfg.user}>`, to,
+    subject: 'TN NHMEF Admin Account Verification Code',
+    text: `TN NHMEF Admin ${action === 'username' ? 'User ID recovery' : 'Password reset'} verification code: ${code}\n\nThis code expires in 10 minutes. If you did not request this, ignore this email.`,
+  });
+}
+function getCurrentAdmin() { return getAdminCredentials(); }
+
 async function api(req, res, pathname) {
   if (req.method === 'GET' && pathname === '/api/health') return json(res, 200, { ok: true, app: 'TN NHMEF', database: 'file-backed JSON', time: new Date().toISOString() });
   if (req.method === 'GET' && pathname === '/api/notices') return json(res, 200, { ok: true, notices: uniqueNotices(store.notices).map(publicNotice) });
@@ -237,13 +264,51 @@ async function api(req, res, pathname) {
     const csrf = setSession(res, 'member', member.id);
     return json(res, 200, { ok: true, csrf, message: 'Login வெற்றிகரமாக முடிந்தது.' });
   }
+  if (req.method === 'POST' && pathname === '/api/admin/recovery/request') {
+    if (!checkOrigin(req)) return fail(res, 403, 'பாதுகாப்பு சரிபார்ப்பு தோல்வியடைந்தது.');
+    if (!rateLimit(req, 'admin-recovery-request', 3, 15 * 60 * 1000)) return fail(res, 429, 'பலமுறை முயற்சி செய்யப்பட்டுள்ளது. 15 நிமிடங்கள் கழித்து முயற்சிக்கவும்.');
+    const b = await readBody(req); const action = clean(b.action, 20);
+    if (!['username','password'].includes(action)) return fail(res, 400, 'சரியான recovery வகையைத் தேர்வு செய்யவும்.');
+    const admin = getCurrentAdmin(); const cfg = recoveryMailConfig();
+    if (!admin || !cfg.configured) return fail(res, 503, 'Admin recovery email அமைக்கப்படவில்லை. Render Environment அமைப்புகளைச் சரிபார்க்கவும்.');
+    const code = String(crypto.randomInt(100000, 1000000));
+    const key = crypto.randomBytes(24).toString('hex');
+    try { await sendAdminRecoveryCode(cfg.to, code, action); }
+    catch (error) { console.error('Admin recovery email failed:', error.message); return fail(res, 502, 'OTP மின்னஞ்சல் அனுப்ப முடியவில்லை. Gmail App Password மற்றும் Render அமைப்புகளைச் சரிபார்க்கவும்.'); }
+    adminRecoveryCodes.set(key, { codeHash: crypto.createHash('sha256').update(code).digest('hex'), action, expiresAt: Date.now() + 10 * 60 * 1000, attempts: 0 });
+    return json(res, 200, { ok: true, recoveryKey: key, message: 'OTP உங்கள் நிர்வாகி மின்னஞ்சலுக்கு அனுப்பப்பட்டது. 10 நிமிடங்களுக்குள் பயன்படுத்தவும்.' });
+  }
+  if (req.method === 'POST' && pathname === '/api/admin/recovery/verify') {
+    if (!checkOrigin(req)) return fail(res, 403, 'பாதுகாப்பு சரிபார்ப்பு தோல்வியடைந்தது.');
+    if (!rateLimit(req, 'admin-recovery-verify', 6, 15 * 60 * 1000)) return fail(res, 429, 'பலமுறை முயற்சி. சிறிது நேரம் கழித்து முயற்சிக்கவும்.');
+    const b = await readBody(req); const key = clean(b.recoveryKey, 100); const code = clean(b.code, 6);
+    const entry = adminRecoveryCodes.get(key);
+    if (!entry || entry.expiresAt < Date.now() || entry.attempts >= 5) { adminRecoveryCodes.delete(key); return fail(res, 400, 'OTP காலாவதியானது அல்லது தவறானது. புதிய OTP பெறவும்.'); }
+    entry.attempts++;
+    const supplied = crypto.createHash('sha256').update(code).digest('hex');
+    const a = Buffer.from(supplied, 'hex'); const expected = Buffer.from(entry.codeHash, 'hex');
+    if (!/^\d{6}$/.test(code) || !crypto.timingSafeEqual(a, expected)) return fail(res, 400, 'OTP தவறானது. மீண்டும் சரிபார்க்கவும்.');
+    const admin = getCurrentAdmin();
+    if (!admin) { adminRecoveryCodes.delete(key); return fail(res, 503, 'Admin கணக்கு கிடைக்கவில்லை.'); }
+    if (entry.action === 'username') {
+      adminRecoveryCodes.delete(key);
+      return json(res, 200, { ok: true, action: 'username', username: admin.username, message: 'உங்கள் Admin User ID சரிபார்க்கப்பட்டது.' });
+    }
+    const password = String(b.newPassword || '');
+    if (password.length < 8 || password.length > 128) return fail(res, 400, 'புதிய கடவுச்சொல் குறைந்தது 8 எழுத்துகள் இருக்க வேண்டும்.');
+    const hashed = await hashPassword(password);
+    store.adminCredentials = { username: admin.username, salt: hashed.salt, passwordHash: hashed.hash };
+    await persist();
+    adminRecoveryCodes.delete(key);
+    for (const [token, session] of sessions.entries()) if (session.role === 'admin') sessions.delete(token);
+    return json(res, 200, { ok: true, action: 'password', message: 'புதிய Admin Password அமைக்கப்பட்டது. மீண்டும் Login செய்யவும்.' });
+  }
+
   if (req.method === 'POST' && pathname === '/api/admin/login') {
     if (!checkOrigin(req)) return fail(res, 403, 'பாதுகாப்பு சரிபார்ப்பு தோல்வியடைந்தது.');
     if (!rateLimit(req, 'admin-login', 5, 15 * 60 * 1000)) return fail(res, 429, 'பலமுறை முயற்சி. 15 நிமிடங்கள் கழித்து முயற்சிக்கவும்.');
     const b = await readBody(req);
-    let admin = null;
-    if (process.env.ADMIN_USERNAME && process.env.ADMIN_SALT && process.env.ADMIN_PASSWORD_HASH) admin = { username: process.env.ADMIN_USERNAME, salt: process.env.ADMIN_SALT, passwordHash: process.env.ADMIN_PASSWORD_HASH };
-    else if (fs.existsSync(ADMIN_FILE)) admin = JSON.parse(fs.readFileSync(ADMIN_FILE, 'utf8'));
+    const admin = getCurrentAdmin();
     if (!admin) return fail(res, 503, 'Admin கணக்கு அமைக்கப்படவில்லை. Hosting Environment Variables-ல் ADMIN_USERNAME, ADMIN_SALT, ADMIN_PASSWORD_HASH அமைக்கவும்.');
     const username = clean(b.username, 80); const password = String(b.password || '');
     if (username !== admin.username || !(await verifyPassword(password, admin.salt, admin.passwordHash))) return fail(res, 401, 'பயனர் பெயர் அல்லது கடவுச்சொல் தவறானது.');
