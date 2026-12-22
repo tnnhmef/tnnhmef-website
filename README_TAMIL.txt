@@ -57,4 +57,4 @@ DATABASE_URL அமைக்கப்பட்டால் உறுப்பி
 
 
 ADMIN FORGOT USER ID / PASSWORD (GMAIL OTP)
-Render Environment-ல் ADMIN_RECOVERY_EMAIL, EMAIL_USER, EMAIL_APP_PASSWORD அமைக்கவும். EMAIL_APP_PASSWORD என்பது Google App Password; சாதாரண Gmail password அல்ல. npm install மூலம் nodemailer dependency நிறுவப்படும். OTP 10 நிமிடங்கள் மட்டுமே செல்லுபடியாகும். Password reset செய்தால் புதிய admin credentials PostgreSQL store-ல் பாதுகாப்பாக hash செய்து சேமிக்கப்படும்.
+Render Environment-ல் ADMIN_RECOVERY_EMAIL மற்றும் RESEND_API_KEY அமைக்கவும். RESEND_FROM_EMAIL விருப்பமானது; இயல்புநிலை TN NHMEF Admin Recovery <admin@mail.tnnhmef.org>. Resend HTTPS API மூலம் OTP அனுப்பப்படும்; SMTP அல்லது Gmail App Password தேவையில்லை. OTP 10 நிமிடங்கள் மட்டுமே செல்லுபடியாகும். Password reset செய்தால் புதிய admin credentials PostgreSQL store-ல் பாதுகாப்பாக hash செய்து சேமிக்கப்படும்.

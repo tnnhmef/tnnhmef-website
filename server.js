@@ -5,7 +5,6 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { URL } = require('node:url');
-const nodemailer = require('nodemailer');
 
 const ROOT = __dirname;
 
@@ -211,20 +210,28 @@ function getAdminCredentials() {
   return null;
 }
 function recoveryMailConfig() {
-  const user = process.env.EMAIL_USER || process.env.ADMIN_RECOVERY_EMAIL;
-  const pass = process.env.EMAIL_APP_PASSWORD;
+  const apiKey = process.env.RESEND_API_KEY;
   const to = process.env.ADMIN_RECOVERY_EMAIL;
-  return { user, pass, to, configured: Boolean(user && pass && to) };
+  const from = process.env.RESEND_FROM_EMAIL || 'TN NHMEF Admin Recovery <admin@mail.tnnhmef.org>';
+  return { apiKey, to, from, configured: Boolean(apiKey && to) };
 }
 async function sendAdminRecoveryCode(to, code, action) {
   const cfg = recoveryMailConfig();
-  if (!cfg.configured) throw new Error('Email OTP அமைக்கப்படவில்லை. Render Environment-ல் EMAIL_USER, EMAIL_APP_PASSWORD, ADMIN_RECOVERY_EMAIL அமைக்கவும்.');
-  const transporter = nodemailer.createTransport({ service: 'gmail', auth: { user: cfg.user, pass: cfg.pass } });
-  await transporter.sendMail({
-    from: `TN NHMEF Admin Recovery <${cfg.user}>`, to,
-    subject: 'TN NHMEF Admin Account Verification Code',
-    text: `TN NHMEF Admin ${action === 'username' ? 'User ID recovery' : 'Password reset'} verification code: ${code}\n\nThis code expires in 10 minutes. If you did not request this, ignore this email.`,
+  if (!cfg.configured) throw new Error('Resend அமைக்கப்படவில்லை. Render Environment-ல் RESEND_API_KEY மற்றும் ADMIN_RECOVERY_EMAIL அமைக்கவும்.');
+  const response = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { 'Authorization': `Bearer ${cfg.apiKey}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      from: cfg.from,
+      to: [to],
+      subject: 'TN NHMEF Admin Account Verification Code',
+      text: `TN NHMEF Admin ${action === 'username' ? 'User ID recovery' : 'Password reset'} verification code: ${code}\n\nThis code expires in 10 minutes. If you did not request this, ignore this email.`
+    })
   });
+  if (!response.ok) {
+    const detail = await response.text().catch(() => '');
+    throw new Error(`Resend API ${response.status}: ${detail.slice(0, 500)}`);
+  }
 }
 function getCurrentAdmin() { return getAdminCredentials(); }
 
@@ -274,7 +281,7 @@ async function api(req, res, pathname) {
     const code = String(crypto.randomInt(100000, 1000000));
     const key = crypto.randomBytes(24).toString('hex');
     try { await sendAdminRecoveryCode(cfg.to, code, action); }
-    catch (error) { console.error('Admin recovery email failed:', error.message); return fail(res, 502, 'OTP மின்னஞ்சல் அனுப்ப முடியவில்லை. Gmail App Password மற்றும் Render அமைப்புகளைச் சரிபார்க்கவும்.'); }
+    catch (error) { console.error('Admin recovery email failed:', error.message); return fail(res, 502, 'OTP மின்னஞ்சல் அனுப்ப முடியவில்லை. Resend API Key மற்றும் அனுப்புநர் Domain அமைப்புகளைச் சரிபார்க்கவும்.'); }
     adminRecoveryCodes.set(key, { codeHash: crypto.createHash('sha256').update(code).digest('hex'), action, expiresAt: Date.now() + 10 * 60 * 1000, attempts: 0 });
     return json(res, 200, { ok: true, recoveryKey: key, message: 'OTP உங்கள் நிர்வாகி மின்னஞ்சலுக்கு அனுப்பப்பட்டது. 10 நிமிடங்களுக்குள் பயன்படுத்தவும்.' });
   }
