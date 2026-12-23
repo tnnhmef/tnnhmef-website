@@ -15,6 +15,14 @@ function statusLabel(s) { return ({pending:'நிலுவை',approved:'அங
 let latestMembers = [];
 function printable(title, rows, filename) { const w=window.open('', '_blank'); if(!w){msg('Pop-up அனுமதியைத் திறந்து மீண்டும் முயற்சிக்கவும்.');return;} const safe=rows.map(([k,v])=>`<tr><th>${String(k).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}</th><td>${String(v??'—').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}</td></tr>`).join(''); w.document.write(`<!doctype html><html lang=ta><meta charset=utf-8><title>${title}</title><style>body{font-family:Arial,sans-serif;padding:32px;color:#172033}header{text-align:center;border-bottom:2px solid #183b64;padding-bottom:16px}header img{height:65px}h1{font-size:22px}table{width:100%;border-collapse:collapse;margin-top:24px}th,td{border:1px solid #bbb;padding:10px;text-align:left}th{width:35%;background:#f2f5f8}.actions{text-align:center;margin-top:24px}@media print{.actions{display:none}}</style><header><img src="${location.origin}/logo.jpg"><h1>தமிழ்நாடு NHM பணியாளர் கூட்டமைப்பு</h1><p>${title}</p></header><table>${safe}</table><div class=actions><button onclick=window.print()>Print / Save PDF</button></div></html>`); w.document.close(); }
 
+function printAdminMemberCard(member){
+  const w=window.open('','_blank');if(!w){msg('Pop-up அனுமதியைத் திறந்து மீண்டும் முயற்சிக்கவும்.');return;}
+  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const verifyUrl=`${location.origin}/verify.html?id=${encodeURIComponent(member.memberNumber)}`;
+  const qr=`https://api.qrserver.com/v1/create-qr-code/?size=120x120&data=${encodeURIComponent(verifyUrl)}`;
+  w.document.write(`<!doctype html><html lang="ta"><meta charset="utf-8"><title>TN NHMEF ID Card</title><style>@page{size:86mm 54mm;margin:0}*{box-sizing:border-box}body{margin:0;font-family:Arial,sans-serif}.card{width:86mm;height:54mm;padding:4mm 5mm;border:1px solid #b99a53;border-radius:3mm;position:relative;overflow:hidden;color:#132b48;background:linear-gradient(135deg,#fff,#f4f0e5)}header{display:flex;align-items:center;gap:3mm;border-bottom:1px solid #c7aa68;padding-bottom:2mm}header img{width:13mm;height:13mm;object-fit:contain}header strong{font-size:10pt;display:block}header small{font-size:5.5pt}.body{display:flex;gap:3mm;margin-top:3mm}.photo{width:19mm;height:23mm;object-fit:cover;border:1px solid #b99a53}.details{flex:1}.name{font-size:11pt;font-weight:bold;margin-bottom:2mm}.details small{display:block;font-size:6pt;color:#596575;margin-top:1mm}.details b{font-size:8pt}.qr{width:17mm;height:17mm;object-fit:contain}.qrbox{position:absolute;right:5mm;top:20mm;text-align:center;font-size:5pt}.sign{position:absolute;left:5mm;right:5mm;bottom:3mm;display:flex;justify-content:space-between}.sign div{width:35%;border-top:1px solid #65758a;text-align:center;padding-top:1mm;font-size:5.5pt}.id{font-size:8pt;font-weight:bold;color:#9b7730}</style><div class="card"><header><img src="${location.origin}/logo.jpg"><div><strong>தமிழ்நாடு NHM பணியாளர் கூட்டமைப்பு</strong><small>TAMIL NADU NHM EMPLOYEES FEDERATION</small></div></header><div class="body"><img class="photo" src="${member.photoData||location.origin+'/logo.jpg'}"><div class="details"><div class="name">${esc(member.name)}</div><small>உறுப்பினர் எண்</small><b class="id">${esc(member.memberNumber)}</b><small>மாவட்டம்</small><b>${esc(member.district)}</b></div></div><div class="qrbox"><img class="qr" src="${qr}"><div>QR சரிபார்ப்பு</div></div><div class="sign"><div>மாநிலத் தலைவர்</div><div>மாநில பொதுச்செயலாளர்</div></div></div></html>`);w.document.close();setTimeout(()=>w.print(),1200);
+}
+
 function exportCsv() {
   const headers = ['உறுப்பினர் எண்','பெயர்','மொபைல் எண்','மாவட்டம்','பணியிடம்','பதவி','கட்டணம்','Transaction ID','நிலை','அட்டை முடிவு'];
   const rows = latestMembers.map(m => [m.memberNumber,m.name,m.phone,m.district,m.workplace,m.role,m.paidAmount,m.transactionId,statusLabel(m.status),m.cardExpiresAt ? new Date(m.cardExpiresAt).toLocaleDateString('ta-IN') : '']);
@@ -30,16 +38,17 @@ async function load() {
   $('#activeMembers').textContent = data.members.filter(m => m.status === 'approved' && m.cardActive).length;
   $('#pendingMembers').textContent = data.members.filter(m => m.status === 'pending').length;
   $('#pendingRenewals').textContent = data.renewals.filter(r => r.status === 'pending').length;
+  const testCount=$('#testCount'); if(testCount) testCount.textContent=`TEST பதிவுகள்: ${data.members.filter(m=>m.isTest).length}`;
   const members = $('#memberRows'); members.replaceChildren();
   if (!data.members.length) cell(members.insertRow(), 'td', 'விண்ணப்பங்கள் இன்னும் இல்லை.').colSpan = 7;
   data.members.forEach(m => {
-    const tr = members.insertRow(); const first = tr.insertCell(); const bold = document.createElement('strong'); bold.textContent = m.name; first.appendChild(bold); const small = document.createElement('div'); small.className='muted'; small.textContent = m.memberNumber || 'Member No. ஒதுக்கப்படவில்லை'; first.appendChild(small);
+    const tr = members.insertRow(); const first = tr.insertCell(); if(m.photoData){const photo=document.createElement('img');photo.src=m.photoData;photo.alt='உறுப்பினர் புகைப்படம்';photo.className='admin-member-photo';first.appendChild(photo);} const bold = document.createElement('strong'); bold.textContent = m.name; first.appendChild(bold); const small = document.createElement('div'); small.className='muted'; small.textContent = m.memberNumber || 'Member No. ஒதுக்கப்படவில்லை'; first.appendChild(small);
     cell(tr,'td',m.phone); const place = tr.insertCell(); place.textContent = `${m.district}\n${m.workplace}`; place.style.whiteSpace='pre-line';
     cell(tr,'td',`₹${m.paidAmount}`); const txn = tr.insertCell(); txn.textContent=m.transactionId || '—'; txn.style.wordBreak='break-all';
-    const st = tr.insertCell(); const badge=document.createElement('span');badge.className='status '+m.status;badge.textContent=statusLabel(m.status);st.appendChild(badge);
-    const act=tr.insertCell();act.className='actions';
+    const st = tr.insertCell(); const badge=document.createElement('span');badge.className='status '+m.status;badge.textContent=statusLabel(m.status);st.appendChild(badge); if(m.isTest){const testTag=document.createElement('div');testTag.className='muted';testTag.textContent='TEST பதிவு';st.appendChild(testTag);}
+    const act=tr.insertCell();act.className='actions'; if(!m.isTest) btn(act,'TEST எனக் குறி','danger',async()=>{if(!confirm(`${m.memberNumber||m.name} என்பது சோதனைப் பதிவு மட்டுமே என்றும் உண்மையான உறுப்பினர் அல்ல என்றும் உறுதிப்படுத்துகிறீர்களா?`))return;try{await api(`/api/admin/members/${m.id}/mark-test`,{method:'POST',body:JSON.stringify({confirmText:'MARK AS TEST'})});msg('பதிவு TEST எனக் குறிக்கப்பட்டது.',true);await load();}catch(e){msg(e.message);}}); else btn(act,'TEST குறியை நீக்கு','secondary',async()=>{if(!confirm('இந்தப் பதிவை TEST பட்டியலிலிருந்து மீட்கவா?'))return;try{await api(`/api/admin/members/${m.id}/unmark-test`,{method:'POST',body:JSON.stringify({confirmText:'UNMARK TEST'})});msg('TEST குறி நீக்கப்பட்டது.',true);await load();}catch(e){msg(e.message);}});
     if (m.status === 'pending') { btn(act,'Approve','secondary',async()=>{if(!confirm(`${m.name} – கட்டணத்தைச் சரிபார்த்தீர்களா?`))return;try{await api(`/api/admin/members/${m.id}/approve`,{method:'POST',body:'{}'});msg('விண்ணப்பம் அங்கீகரிக்கப்பட்டது.',true);await load();}catch(e){msg(e.message);}}); btn(act,'Reject','danger',async()=>{if(!confirm('இந்த விண்ணப்பத்தை நிராகரிக்கவா?'))return;try{await api(`/api/admin/members/${m.id}/reject`,{method:'POST',body:'{}'});msg('விண்ணப்பம் நிராகரிக்கப்பட்டது.');await load();}catch(e){msg(e.message);}}); }
-    else { btn(act,'ரசீது PDF','secondary',()=>printable('கட்டண ரசீது',[['ரசீது எண்',`TNH-R-${m.id.slice(0,8).toUpperCase()}`],['பெயர்',m.name],['Member ID',m.memberNumber||'வழங்கப்படவில்லை'],['மொபைல்',m.phone],['மாவட்டம்',m.district],['கட்டணம்',`₹${m.paidAmount}`],['Transaction ID',m.transactionId||'—'],['தேதி',date(m.approvedAt||m.createdAt)],['நிலை',statusLabel(m.status)] ])); if(m.cardActive) btn(act,'அட்டை PDF','secondary',()=>printable('உறுப்பினர் அட்டை',[['பெயர்',m.name],['Member ID',m.memberNumber],['மாவட்டம்',m.district],['பணியிடம்',m.workplace],['செல்லுபடியாகும் நாள்',date(m.cardExpiresAt)]])); const detail=document.createElement('span');detail.className='muted';detail.textContent=m.cardExpiresAt ? `அட்டை முடிவு: ${date(m.cardExpiresAt)}` : 'அட்டை இல்லை';act.appendChild(detail); }
+    else { btn(act,'ரசீது PDF','secondary',()=>printable('கட்டண ரசீது',[['ரசீது எண்',`TNH-R-${m.id.slice(0,8).toUpperCase()}`],['பெயர்',m.name],['Member ID',m.memberNumber||'வழங்கப்படவில்லை'],['மொபைல்',m.phone],['மாவட்டம்',m.district],['கட்டணம்',`₹${m.paidAmount}`],['Transaction ID',m.transactionId||'—'],['தேதி',date(m.approvedAt||m.createdAt)],['நிலை',statusLabel(m.status)] ])); if(m.cardActive) btn(act,'அட்டை PDF','secondary',()=>printAdminMemberCard(m)); const detail=document.createElement('span');detail.className='muted';detail.textContent=m.cardExpiresAt ? `அட்டை முடிவு: ${date(m.cardExpiresAt)}` : 'அட்டை இல்லை';act.appendChild(detail); }
   });
   const payRows=$('#paymentRows'); if(payRows){payRows.replaceChildren(); $('#pendingAmountTotal').textContent=`நிலுவைத் தொகை: ₹${data.pendingAmount || 0}`; if(!data.payments?.length){const tr=payRows.insertRow();const td=cell(tr,'td','கட்டணப் பதிவுகள் இல்லை.');td.colSpan=7;} (data.payments||[]).forEach(p=>{const tr=payRows.insertRow();cell(tr,'td',p.member?.name||'—');cell(tr,'td',p.member?.district||'—');cell(tr,'td',`${p.type==='monthly_100'?'மாதாந்திர ₹100':p.type==='initial_500'?'புதிய உறுப்பினர் ₹500':'கட்டணம்'} ${p.monthKey||''}`);cell(tr,'td',`₹${p.amount}`);cell(tr,'td',p.transactionId||'—');cell(tr,'td',statusLabel(p.status));const act=tr.insertCell();act.className='actions';if(p.status==='pending'){btn(act,'Approve','secondary',async()=>{if(!confirm(`₹${p.amount} கட்டணம் வங்கியில் வந்ததைச் சரிபார்த்தீர்களா?`))return;try{await api(`/api/admin/payments/${p.id}/approve`,{method:'POST',body:'{}'});msg('கட்டணம் அங்கீகரிக்கப்பட்டது.',true);await load();}catch(e){msg(e.message);}});btn(act,'Reject','danger',async()=>{if(!confirm('இந்தக் கட்டணத்தை நிராகரிக்கவா?'))return;try{await api(`/api/admin/payments/${p.id}/reject`,{method:'POST',body:'{}'});msg('கட்டணம் நிராகரிக்கப்பட்டது.');await load();}catch(e){msg(e.message);}});}else btn(act,'ரசீது PDF','secondary',()=>printable('கட்டண ரசீது',[['ரசீது எண்',`TNH-R-${p.id.slice(0,8).toUpperCase()}`],['பெயர்',p.member?.name],['Member ID',p.member?.memberNumber||'வழங்கப்படவில்லை'],['மாவட்டம்',p.member?.district],['கட்டணம்',`₹${p.amount}`],['Transaction ID',p.transactionId],['தேதி',date(p.approvedAt||p.createdAt)],['நிலை',statusLabel(p.status)]]));});}
   const officerRows=$('#officeBearerRows');if(officerRows){officerRows.replaceChildren();if(!data.officeBearers?.length){const empty=document.createElement('div');empty.className='empty';empty.textContent='நிர்வாகிகள் விவரம் இன்னும் சேர்க்கப்படவில்லை.';officerRows.appendChild(empty);}else data.officeBearers.forEach(o=>{const item=document.createElement('div');item.className='notice-item';const title=document.createElement('strong');title.textContent=o.name;item.appendChild(title);const p=document.createElement('p');p.textContent=(o.district?`${o.position} • ${o.district}`:o.position)+(o.phone?` • செல்: ${o.phone}`:'');item.appendChild(p);btn(item,'நீக்கு','danger',async()=>{if(!confirm(`${o.name} – நிர்வாகி விவரத்தை நீக்கவா?`))return;try{await api(`/api/admin/office-bearers/${o.id}`,{method:'DELETE'});msg('நிர்வாகி விவரம் நீக்கப்பட்டது.',true);await load();}catch(e){msg(e.message);}});officerRows.appendChild(item);});}
@@ -49,6 +58,7 @@ async function load() {
   const notices=$('#noticeRows');notices.replaceChildren();
   if(!data.notices.length){const empty=document.createElement('div');empty.className='empty';empty.textContent='அறிவிப்புகள் இல்லை.';notices.appendChild(empty);}
   data.notices.forEach(n=>{const item=document.createElement('div');item.className='notice-item';const title=document.createElement('strong');title.textContent=n.title;item.appendChild(title);const body=document.createElement('p');body.textContent=n.body;body.style.whiteSpace='pre-wrap';item.appendChild(body);const small=document.createElement('small');small.className='muted';small.textContent=date(n.createdAt)+' ';item.appendChild(small);btn(item,'நீக்கு','danger',async()=>{if(!confirm('இந்த அறிவிப்பை நீக்கவா?'))return;try{await api(`/api/admin/notices/${n.id}`,{method:'DELETE'});msg('அறிவிப்பு நீக்கப்பட்டது.',true);await load();}catch(e){msg(e.message);}});notices.appendChild(item);});
+  await loadGalleryAlbums();
 }
 $('#exportMembers').addEventListener('click', exportCsv);
 const exportPaymentsButton=$('#exportPayments');
@@ -66,3 +76,58 @@ $('#logout').addEventListener('click',async()=>{try{await api('/api/admin/logout
 load().catch(e=>msg(e.message));
 
 const officerLevel=$('#officerLevel');const officerDistrictField=$('#officerDistrictField');if(officerLevel){officerLevel.addEventListener('change',()=>{officerDistrictField.style.display=officerLevel.value==='district'?'block':'none';});fetch('/api/districts').then(r=>r.json()).then(d=>d.districts.forEach(x=>$('#officerDistrict').add(new Option(x,x)))).catch(()=>{});$('#officerForm').addEventListener('submit',async e=>{e.preventDefault();const button=$('#officerSubmit');button.disabled=true;try{await api('/api/admin/office-bearers',{method:'POST',body:JSON.stringify({name:$('#officerName').value,position:$('#officerPosition').value,phone:$('#officerPhone').value,level:officerLevel.value,district:$('#officerDistrict').value})});$('#officerForm').reset();officerDistrictField.style.display='none';msg('நிர்வாகி விவரம் சேர்க்கப்பட்டது.',true);await load();}catch(err){msg(err.message);}finally{button.disabled=false;}});}
+
+
+async function loadGalleryAlbums(){
+  const host=$('#galleryAlbumRows'); if(!host)return;
+  try{
+    const data=await api('/api/admin/gallery'); host.replaceChildren();
+    if(!data.albums.length){const empty=document.createElement('div');empty.className='empty';empty.textContent='Gallery Album இன்னும் இல்லை.';host.appendChild(empty);return;}
+    data.albums.slice().sort((a,b)=>String(b.eventDate).localeCompare(String(a.eventDate))).forEach(album=>{
+      const item=document.createElement('div');item.className='notice-item';
+      const title=document.createElement('strong');title.textContent=album.title;item.appendChild(title);
+      const meta=document.createElement('p');meta.textContent=`${date(album.eventDate)}${album.district?' • '+album.district:''} • ${album.photos.length} புகைப்படங்கள் • ${album.isPublic?'Public':'Members Only'}`;item.appendChild(meta);
+      const thumbs=document.createElement('div');thumbs.className='gallery-admin-thumbs';
+      album.photos.slice(0,4).forEach(src=>{const img=document.createElement('img');img.src=src;img.alt=album.title;thumbs.appendChild(img);});item.appendChild(thumbs);
+      btn(item,'Album நீக்கு','danger',async()=>{if(!confirm(`“${album.title}” Album மற்றும் அதிலுள்ள புகைப்படங்களை நீக்கவா?`))return;try{await api(`/api/admin/gallery/${album.id}`,{method:'DELETE'});msg('Gallery Album நீக்கப்பட்டது.',true);await loadGalleryAlbums();}catch(e){msg(e.message);}});
+      host.appendChild(item);
+    });
+  }catch(e){host.textContent=e.message;}
+}
+function compressGalleryImage(file){
+  return new Promise((resolve,reject)=>{
+    if(!/^image\/(jpeg|png|webp)$/.test(file.type)){reject(new Error('JPG, PNG அல்லது WEBP புகைப்படங்களை மட்டும் தேர்வு செய்யவும்.'));return;}
+    const reader=new FileReader();reader.onerror=()=>reject(new Error('புகைப்படத்தைப் படிக்க முடியவில்லை.'));reader.onload=()=>{
+      const img=new Image();img.onerror=()=>reject(new Error('புகைப்படத்தைத் திறக்க முடியவில்லை.'));img.onload=()=>{
+        const scale=Math.min(1,1280/Math.max(img.width,img.height));const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale));
+        const ctx=canvas.getContext('2d');ctx.drawImage(img,0,0,canvas.width,canvas.height);let quality=.72;let data=canvas.toDataURL('image/jpeg',quality);
+        while(data.length>480000 && quality>.42){quality-=.07;data=canvas.toDataURL('image/jpeg',quality);}
+        if(data.length>500000)reject(new Error('ஒரு புகைப்படத்தின் அளவைச் சுருக்க முடியவில்லை. சிறிய புகைப்படத்தைத் தேர்வு செய்யவும்.'));else resolve(data);
+      };img.src=reader.result;
+    };reader.readAsDataURL(file);
+  });
+}
+const galleryDistrict=$('#galleryDistrict');
+if(galleryDistrict) fetch('/api/districts').then(r=>r.json()).then(d=>d.districts.forEach(x=>galleryDistrict.add(new Option(x,x)))).catch(()=>{});
+const galleryForm=$('#galleryForm');
+if(galleryForm) galleryForm.addEventListener('submit',async e=>{
+  e.preventDefault();const button=$('#gallerySubmit');const files=[...$('#galleryPhotos').files];
+  if(!files.length||files.length>8){msg('1 முதல் 8 புகைப்படங்கள் வரை தேர்வு செய்யவும்.');return;}
+  button.disabled=true;button.textContent='புகைப்படங்கள் தயாராகின்றன...';
+  try{
+    const photos=[];for(const file of files)photos.push(await compressGalleryImage(file));
+    await api('/api/admin/gallery',{method:'POST',body:JSON.stringify({title:$('#galleryTitle').value,eventDate:$('#galleryDate').value,district:galleryDistrict.value,isPublic:$('#galleryIsPublic').checked,photos})});
+    galleryForm.reset();msg('Gallery Album வெற்றிகரமாகச் சேர்க்கப்பட்டது.',true);await loadGalleryAlbums();
+  }catch(err){msg(err.message);}finally{button.disabled=false;button.textContent='Gallery-ல் சேர்க்கவும்';}
+});
+const backupButton=$('#downloadBackup');
+if(backupButton) backupButton.addEventListener('click',async()=>{
+  backupButton.disabled=true;try{const r=await fetch('/api/admin/backup',{credentials:'same-origin',headers:{'X-CSRF-Token':csrf}});if(!r.ok){let d={};try{d=await r.json();}catch{}throw new Error(d.message||'Backup பதிவிறக்கம் தோல்வியடைந்தது.');}const blob=await r.blob();const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=`TN_NHMEF_Backup_${new Date().toISOString().slice(0,10)}.json`;document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);msg('Database Backup பதிவிறக்கம் தொடங்கியது. பாதுகாப்பான இடத்தில் வைத்துக்கொள்ளவும்.',true);}catch(e){msg(e.message);}finally{backupButton.disabled=false;}
+});
+const clearButton=$('#clearTestData');
+if(clearButton) clearButton.addEventListener('click',async()=>{
+  const phrase=prompt('முதலில் Database Backup பதிவிறக்கம் செய்துள்ளீர்களா? TEST பதிவுகள் மட்டுமே நீங்கும். தொடர CLEAR TEST DATA என்று உள்ளிடவும்.');
+  if(phrase!=='CLEAR TEST DATA')return;
+  if(!confirm('TEST எனக் குறிக்கப்பட்ட உறுப்பினர்கள் மற்றும் அவர்களின் Payment / Renewal பதிவுகள் நிரந்தரமாக நீக்கப்படும். உண்மையான உறுப்பினர் பதிவுகள் நீங்காது. தொடரவா?'))return;
+  clearButton.disabled=true;try{const result=await api('/api/admin/test-data/clear',{method:'POST',body:JSON.stringify({confirmText:phrase})});msg(result.message,true);await load();}catch(e){msg(e.message);}finally{clearButton.disabled=false;}
+});

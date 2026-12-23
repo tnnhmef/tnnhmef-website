@@ -33,7 +33,7 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 const { Pool } = require('pg');
 const usePostgres = Boolean(process.env.DATABASE_URL);
 const pool = usePostgres ? new Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.DATABASE_SSL === 'false' ? false : { rejectUnauthorized: false }, max: 5 }) : null;
-let store = { members: [], renewals: [], notices: [], officeBearers: [], payments: [], auditLog: [] };
+let store = { members: [], renewals: [], notices: [], officeBearers: [], payments: [], galleryAlbums: [], auditLog: [] };
 const sessions = new Map();
 const attempts = new Map();
 let persistQueue = Promise.resolve();
@@ -52,7 +52,7 @@ async function initializeStore() {
       await pool.query("INSERT INTO tnnhmef_app_state(state_key,state_value) VALUES('store',$1::jsonb) ON CONFLICT(state_key) DO NOTHING", [JSON.stringify(store)]);
     }
   }
-  store.members ||= []; store.renewals ||= []; store.notices ||= []; store.officeBearers ||= []; store.payments ||= []; store.auditLog ||= [];
+  store.members ||= []; store.renewals ||= []; store.notices ||= []; store.officeBearers ||= []; store.payments ||= []; store.galleryAlbums ||= []; store.auditLog ||= [];
   // Preserve legacy records while applying current fee rules to new transactions.
   store.members.forEach(m => { if (m.membershipPlan === 'registration_card' && Number(m.paidAmount) === 600) m.legacyFeeRecord = true; });
 }
@@ -123,7 +123,7 @@ function rateLimit(req, key, max = 8, windowMs = 10 * 60 * 1000) {
 function readBody(req) {
   return new Promise((resolve, reject) => {
     let raw = '';
-    req.on('data', chunk => { raw += chunk; if (raw.length > 1024 * 1024) { reject(new Error('Request too large')); req.destroy(); } });
+    req.on('data', chunk => { raw += chunk; if (raw.length > 6 * 1024 * 1024) { reject(new Error('Request too large')); req.destroy(); } });
     req.on('end', () => {
       try { resolve(raw ? JSON.parse(raw) : {}); }
       catch { reject(new Error('Invalid JSON')); }
@@ -209,20 +209,30 @@ async function api(req, res, pathname) {
   if (req.method === 'GET' && pathname === '/api/health') return json(res, 200, { ok: true, app: 'TN NHMEF', database: usePostgres ? 'PostgreSQL' : 'local JSON fallback', time: new Date().toISOString() });
   if (req.method === 'GET' && pathname === '/api/notices') return json(res, 200, { ok: true, notices: uniqueNotices(store.notices).map(publicNotice) });
   if (req.method === 'GET' && pathname === '/api/office-bearers') return json(res, 200, { ok: true, officeBearers: [...store.officeBearers].sort((a,b) => (a.level === 'state' ? 0 : 1) - (b.level === 'state' ? 0 : 1)).map(publicOfficeBearer) });
+  if (req.method === 'GET' && pathname === '/api/gallery') { const albums = store.galleryAlbums.filter(a => a.isPublic === true).sort((a,b) => String(b.eventDate || b.createdAt).localeCompare(String(a.eventDate || a.createdAt))); return json(res, 200, { ok:true, albums }); }
   if (req.method === 'GET' && pathname === '/api/districts') return json(res, 200, { ok: true, districts });
+  const verifyMatch = pathname.match(/^\/api\/verify\/(TNHMEF\d+)$/i);
+  if (req.method === 'GET' && verifyMatch) {
+    const member = store.members.find(m => String(m.memberNumber || '').toUpperCase() === verifyMatch[1].toUpperCase());
+    if (!member || member.status !== 'approved' || Number(member.paidAmount) !== 500 || !member.cardExpiresAt) return fail(res, 404, 'இந்த உறுப்பினர் அட்டை சரிபார்க்கப்படவில்லை.');
+    const active = new Date(member.cardExpiresAt).getTime() > Date.now();
+    return json(res, 200, { ok:true, memberNumber:member.memberNumber, name:member.name, district:member.district, active });
+  }
 
   if (req.method === 'POST' && pathname === '/api/register') {
     if (!checkOrigin(req)) return fail(res, 403, 'பாதுகாப்பு சரிபார்ப்பு தோல்வியடைந்தது.');
     if (!rateLimit(req, 'register', 5)) return fail(res, 429, 'பலமுறை முயற்சி செய்யப்பட்டுள்ளது. சிறிது நேரம் கழித்து முயற்சிக்கவும்.');
     const b = await readBody(req);
     const name = clean(b.name, 100), phone = clean(b.phone, 10), district = clean(b.district, 60), workplace = clean(b.workplace, 150);
-    const role = clean(b.role, 100), email = clean(b.email, 120), fatherName = clean(b.fatherName, 100), dateOfBirth = clean(b.dateOfBirth, 20), gender = clean(b.gender, 20), address = clean(b.address, 300), txn = clean(b.txn, 100), notes = clean(b.notes, 600), password = String(b.password || '');
+    const role = clean(b.role, 100), email = clean(b.email, 120), fatherName = clean(b.fatherName, 100), dateOfBirth = clean(b.dateOfBirth, 20), gender = clean(b.gender, 20), address = clean(b.address, 300), txn = clean(b.txn, 100), notes = clean(b.notes, 600), password = String(b.password || ''), photoData = typeof b.photoData === 'string' ? b.photoData : '';
     const plans = { registration: 100, registration_card: 500 };
     const membershipPlan = clean(b.membershipPlan, 40);
     const paidAmount = plans[membershipPlan];
+    if (paidAmount === 500 && !photoData) return fail(res, 400, '₹500 உறுப்பினர் அட்டைக்குப் புகைப்படம் அவசியம்.');
     const directoryVisible = b.directoryConsent === 'yes';
     if (!name || !validPhone(phone) || !districts.includes(district) || !workplace || !paidAmount || password.length < 8 || password.length > 128) return fail(res, 400, 'அனைத்து கட்டாய விவரங்களையும் சரியாக நிரப்பவும். கடவுச்சொல் குறைந்தது 8 எழுத்துகள் இருக்க வேண்டும்.');
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail(res, 400, 'மின்னஞ்சல் முகவரி சரியானதாக இல்லை.');
+    if (photoData && (photoData.length > 240000 || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(photoData))) return fail(res, 400, 'புகைப்படம் சரியான JPG / PNG / WEBP வடிவில் இருக்க வேண்டும்; அளவு குறைவாக இருக்க வேண்டும்.');
     const normalizedName = normalizeIdentity(name);
     const normalizedFatherName = normalizeIdentity(fatherName);
     const duplicateMember = store.members.find(m =>
@@ -236,7 +246,7 @@ async function api(req, res, pathname) {
       : 'இந்த விவரங்களுக்கு ஏற்கனவே விண்ணப்பம் உள்ளது. புதிய பதிவு செய்யாமல் Member Login செய்து அதன் நிலையைப் பார்க்கவும்.');
     if (txn && (store.members.some(m => m.transactionId === txn) || store.renewals.some(r => r.transactionId === txn) || store.payments.some(p => p.transactionId === txn))) return fail(res, 409, 'இந்த Transaction ID ஏற்கனவே பயன்படுத்தப்பட்டுள்ளது. சரியான Transaction ID-ஐ உள்ளிடவும்.');
     const pass = await hashPassword(password);
-    const member = { id: crypto.randomUUID(), memberNumber: null, name, fatherName, dateOfBirth, gender, address, phone, district, workplace, role, email, membershipPlan, paidAmount, transactionId: txn, directoryVisible, notes, passwordSalt: pass.salt, passwordHash: pass.hash, status: 'pending', createdAt: new Date().toISOString(), approvedAt: null, cardIssuedAt: null, cardExpiresAt: null };
+    const member = { id: crypto.randomUUID(), memberNumber: null, name, fatherName, dateOfBirth, gender, address, phone, district, workplace, role, email, membershipPlan, paidAmount, transactionId: txn, directoryVisible, notes, passwordSalt: pass.salt, passwordHash: pass.hash, photoData, status: 'pending', createdAt: new Date().toISOString(), approvedAt: null, cardIssuedAt: null, cardExpiresAt: null };
     store.members.push(member);
     store.payments.push({ id: crypto.randomUUID(), memberId: member.id, type: membershipPlan === 'registration' ? 'monthly_100' : 'initial_500', monthKey: membershipPlan === 'registration' ? new Date(Date.now() + 330*60*1000).toISOString().slice(0,7) : null, amount: paidAmount, transactionId: txn, status: 'pending', createdAt: member.createdAt, approvedAt: null });
     await persist();
@@ -316,7 +326,7 @@ async function api(req, res, pathname) {
     const session = requireSession(req, res, 'member'); if (!session) return;
     const member = store.members.find(m => m.id === session.userId);
     if (!member) return fail(res, 404, 'உறுப்பினர் பதிவு கிடைக்கவில்லை.');
-    const safe = safeMember(member);
+    const safe = { ...safeMember(member), photoData: member.photoData || null };
     const pendingRenewal = store.renewals.some(r => r.memberId === member.id && r.status === 'pending');
     const expiresAt = member.cardExpiresAt ? new Date(member.cardExpiresAt).getTime() : 0;
     const renewalEligible = !expiresAt || expiresAt <= Date.now() + 30 * 24 * 60 * 60 * 1000;
@@ -328,6 +338,19 @@ async function api(req, res, pathname) {
     const renewalHistory = store.renewals.filter(r => r.memberId === member.id).sort((a,b) => b.createdAt.localeCompare(a.createdAt)).map(r => ({ amount:r.amount, transactionId:r.transactionId, status:r.status, createdAt:r.createdAt, approvedAt:r.approvedAt || null }));
     return json(res, 200, { ok: true, member: safe, active: safe.cardActive, notices: uniqueNotices(store.notices).map(publicNotice), pendingRenewal, renewalEligible, renewalHistory, paymentHistory, monthlyAccessActive, monthlyPaymentPending, currentMonthKey });
   }
+  if (req.method === 'GET' && pathname === '/api/member/gallery') {
+    const session = requireSession(req, res, 'member'); if (!session) return;
+    const member = store.members.find(m => m.id === session.userId);
+    if (!member || member.status !== 'approved') return fail(res, 403, 'அங்கீகரிக்கப்பட்ட உறுப்பினர்கள் மட்டுமே Gallery பார்க்க முடியும்.');
+    const currentMonthKey = new Date(Date.now() + 330*60*1000).toISOString().slice(0,7);
+    const access = Number(member.paidAmount) === 100
+      ? store.payments.some(p => p.memberId === member.id && p.monthKey === currentMonthKey && p.status === 'approved')
+      : Boolean(member.cardExpiresAt && new Date(member.cardExpiresAt).getTime() > Date.now());
+    if (!access) return fail(res, 403, 'செயலில் உள்ள உறுப்பினர் அணுகல் தேவை.');
+    const albums = [...store.galleryAlbums].sort((a,b) => String(b.eventDate || b.createdAt).localeCompare(String(a.eventDate || a.createdAt)));
+    return json(res, 200, { ok:true, albums });
+  }
+
   if (req.method === 'GET' && pathname === '/api/member/directory') {
     const session = requireSession(req, res, 'member'); if (!session) return;
     const member = store.members.find(m => m.id === session.userId);
@@ -384,9 +407,87 @@ async function api(req, res, pathname) {
     await persist(); return json(res, 200, { ok:true, message: payment.status === 'approved' ? 'கட்டணம் அங்கீகரிக்கப்பட்டது.' : 'கட்டணம் நிராகரிக்கப்பட்டது.' });
   }
 
+  if (req.method === 'GET' && pathname === '/api/admin/backup') {
+    const session = requireSession(req, res, 'admin'); if (!session) return;
+    const backup = JSON.stringify({ exportedAt:new Date().toISOString(), store }, null, 2);
+    res.writeHead(200, { 'Content-Type':'application/json; charset=utf-8', 'Content-Disposition':`attachment; filename="TN_NHMEF_Backup_${new Date().toISOString().slice(0,10)}.json"`, 'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff' });
+    return res.end(backup);
+  }
+  const markTestMatch = pathname.match(/^\/api\/admin\/members\/([a-f0-9-]+)\/mark-test$/i);
+  if (req.method === 'POST' && markTestMatch) {
+    const session = requireSession(req, res, 'admin'); if (!session) return;
+    const member = store.members.find(m => m.id === markTestMatch[1]); if (!member) return fail(res, 404, 'உறுப்பினர் பதிவு கிடைக்கவில்லை.');
+    const b = await readBody(req);
+    if (b.confirmText !== 'MARK AS TEST') return fail(res, 400, 'சோதனைப் பதிவாகக் குறிக்க உறுதிப்படுத்தவும்.');
+    member.isTest = true;
+    store.auditLog.push({ id:crypto.randomUUID(), action:'mark_test_record', memberId:member.id, memberNumber:member.memberNumber || null, at:new Date().toISOString() });
+    await persist(); return json(res, 200, { ok:true, message:'இந்த பதிவு TEST எனக் குறிக்கப்பட்டது.' });
+  }
+  const unmarkTestMatch = pathname.match(/^\/api\/admin\/members\/([a-f0-9-]+)\/unmark-test$/i);
+  if (req.method === 'POST' && unmarkTestMatch) {
+    const session = requireSession(req, res, 'admin'); if (!session) return;
+    const member = store.members.find(m => m.id === unmarkTestMatch[1]); if (!member) return fail(res, 404, 'உறுப்பினர் பதிவு கிடைக்கவில்லை.');
+    const b = await readBody(req);
+    if (b.confirmText !== 'UNMARK TEST') return fail(res, 400, 'TEST குறியை நீக்க உறுதிப்படுத்தவும்.');
+    member.isTest = false;
+    store.auditLog.push({ id:crypto.randomUUID(), action:'unmark_test_record', memberId:member.id, memberNumber:member.memberNumber || null, at:new Date().toISOString() });
+    await persist(); return json(res, 200, { ok:true, message:'TEST குறி நீக்கப்பட்டது. இந்தப் பதிவு இனி Clear செய்யப்படாது.' });
+  }
+  if (req.method === 'POST' && pathname === '/api/admin/test-data/clear') {
+    const session = requireSession(req, res, 'admin'); if (!session) return;
+    const b = await readBody(req);
+    if (b.confirmText !== 'CLEAR TEST DATA') return fail(res, 400, 'CLEAR TEST DATA என்று சரியாக உள்ளிடவும்.');
+    const testIds = new Set(store.members.filter(m => m.isTest === true).map(m => m.id));
+    const count = testIds.size;
+    if (!count) return json(res, 200, { ok:true, removed:0, message:'Clear செய்ய TEST பதிவுகள் இல்லை.' });
+    const removedNumbers = store.members.filter(m => testIds.has(m.id)).map(m => m.memberNumber).filter(Boolean);
+    store.members = store.members.filter(m => !testIds.has(m.id));
+    store.payments = store.payments.filter(p => !testIds.has(p.memberId));
+    store.renewals = store.renewals.filter(r => !testIds.has(r.memberId));
+    store.auditLog.push({ id:crypto.randomUUID(), action:'clear_test_data', removedCount:count, removedMemberNumbers:removedNumbers, at:new Date().toISOString() });
+    await persist();
+    return json(res, 200, { ok:true, removed:count, removedMemberNumbers:removedNumbers, message:`${count} TEST உறுப்பினர் பதிவுகள் மற்றும் அவற்றின் கட்டண / Renewal பதிவுகள் நீக்கப்பட்டன.` });
+  }
+  if (req.method === 'GET' && pathname === '/api/admin/gallery') {
+    const session = requireSession(req, res, 'admin'); if (!session) return;
+    return json(res, 200, { ok:true, albums:store.galleryAlbums });
+  }
+  if (req.method === 'POST' && pathname === '/api/admin/gallery') {
+    const session = requireSession(req, res, 'admin'); if (!session) return;
+    const b = await readBody(req);
+    const title = clean(b.title, 140), eventDate = clean(b.eventDate, 10), district = clean(b.district, 60);
+    const isPublic = b.isPublic === true;
+    const photos = Array.isArray(b.photos) ? b.photos : [];
+    if (!title || !/^\d{4}-\d{2}-\d{2}$/.test(eventDate) || (district && !districts.includes(district))) return fail(res, 400, 'Album பெயர், சரியான நிகழ்ச்சி தேதி மற்றும் மாவட்டத்தைச் சரிபார்க்கவும்.');
+    if (!photos.length || photos.length > 8) return fail(res, 400, 'ஒரு Album-க்கு 1 முதல் 8 புகைப்படங்கள் வரை சேர்க்கவும்.');
+    const validPhotos = [];
+    for (const photo of photos) {
+      if (typeof photo !== 'string' || photo.length > 500000 || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(photo)) return fail(res, 400, 'புகைப்படம் சரியான வடிவில் இல்லை அல்லது அளவு அதிகமாக உள்ளது. ஒவ்வொரு புகைப்படமும் சுருக்கப்பட்ட JPG / PNG / WEBP ஆக இருக்க வேண்டும்.');
+      validPhotos.push(photo);
+    }
+    if (store.galleryAlbums.length >= 100) return fail(res, 409, 'Gallery-ல் அதிகபட்சம் 100 Album-கள் மட்டுமே வைக்கலாம்.');
+    const currentGalleryBytes = store.galleryAlbums.reduce((total, item) => total + (item.photos || []).reduce((sum, photo) => sum + Buffer.byteLength(photo, 'utf8'), 0), 0);
+    const incomingGalleryBytes = validPhotos.reduce((sum, photo) => sum + Buffer.byteLength(photo, 'utf8'), 0);
+    if (currentGalleryBytes + incomingGalleryBytes > 20 * 1024 * 1024) return fail(res, 409, 'Gallery மொத்த புகைப்பட சேமிப்பு 20 MB வரம்பை அடைந்துள்ளது. பழைய Album-ஐ நீக்கி மீண்டும் முயற்சிக்கவும்.');
+    const album = { id:crypto.randomUUID(), title, eventDate, district, isPublic, photos:validPhotos, createdAt:new Date().toISOString() };
+    const galleryBytes = Buffer.byteLength(JSON.stringify(store.galleryAlbums), 'utf8') + Buffer.byteLength(JSON.stringify(album), 'utf8');
+    if (galleryBytes > 20 * 1024 * 1024) return fail(res, 409, 'Gallery சேமிப்பு வரம்பு நிறைந்துள்ளது. பழைய தேவையற்ற Album-களை நீக்கி மீண்டும் முயற்சிக்கவும்.');
+    store.galleryAlbums.push(album); await persist();
+    return json(res, 201, { ok:true, album:{ id:album.id, title:album.title, eventDate:album.eventDate, district:album.district, photoCount:album.photos.length, isPublic:album.isPublic, createdAt:album.createdAt }, message:'Gallery Album சேர்க்கப்பட்டது.' });
+  }
+  const deleteAlbumMatch = pathname.match(/^\/api\/admin\/gallery\/([a-f0-9-]+)$/i);
+  if (req.method === 'DELETE' && deleteAlbumMatch) {
+    const session = requireSession(req, res, 'admin'); if (!session) return;
+    const before = store.galleryAlbums.length;
+    store.galleryAlbums = store.galleryAlbums.filter(a => a.id !== deleteAlbumMatch[1]);
+    if (store.galleryAlbums.length === before) return fail(res, 404, 'Gallery Album கிடைக்கவில்லை.');
+    store.auditLog.push({ id:crypto.randomUUID(), action:'delete_gallery_album', albumId:deleteAlbumMatch[1], at:new Date().toISOString() });
+    await persist(); return json(res, 200, { ok:true, message:'Gallery Album நீக்கப்பட்டது.' });
+  }
+
   if (req.method === 'GET' && pathname === '/api/admin/data') {
     const session = requireSession(req, res, 'admin'); if (!session) return;
-    const members = [...store.members].sort((a,b) => b.createdAt.localeCompare(a.createdAt)).map(m => ({ ...safeMember(m), transactionId: m.transactionId, notes: m.notes }));
+    const members = [...store.members].sort((a,b) => b.createdAt.localeCompare(a.createdAt)).map(m => ({ ...safeMember(m), photoData: m.photoData || null, transactionId: m.transactionId, notes: m.notes, isTest: m.isTest === true }));
     const renewals = store.renewals.map(r => ({ ...r, member: (() => { const m = store.members.find(x => x.id === r.memberId); return m ? { id:m.id, name:m.name, phone:m.phone, memberNumber:m.memberNumber, district:m.district } : null; })() }));
     const payments = store.payments.map(p => ({ ...p, member: (() => { const m = store.members.find(x => x.id === p.memberId); return m ? { id:m.id, name:m.name, phone:m.phone, memberNumber:m.memberNumber, district:m.district } : null; })() }));
     return json(res, 200, { ok: true, members, renewals, payments, pendingAmount: payments.filter(p => p.status === 'pending').reduce((sum,p) => sum + Number(p.amount || 0),0) + store.renewals.filter(r => r.status === 'pending').reduce((sum,r) => sum + Number(r.amount || 0),0), notices: uniqueNotices(store.notices).map(publicNotice), officeBearers: [...store.officeBearers].map(publicOfficeBearer) });
@@ -469,7 +570,7 @@ const server = http.createServer(async (req, res) => {
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-  res.setHeader('Content-Security-Policy', "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:");
+  res.setHeader('Content-Security-Policy', "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://api.qrserver.com");
   res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
   try {
     const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);

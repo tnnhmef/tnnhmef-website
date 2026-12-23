@@ -1,11 +1,19 @@
-TN NHMEF WEBSITE – LIVE செய்யும் வழிமுறை
+TN NHMEF WEBSITE – தற்போதைய திட்டத்தில் புதிய Build Upload செய்வது
 
-1. இந்த ZIP-ஐ Extract செய்யவும். உள்ளே உள்ள tnnhmef_website கோப்புறையின் அனைத்து கோப்புகளையும் GitHub repository-யின் முதல் பக்கத்தில் Upload செய்யவும்.
-2. Neon அல்லது Supabase-ல் PostgreSQL database உருவாக்கி அதன் connection string-ஐ தனியாக வைத்துக்கொள்ளவும்.
-3. Render.com திறந்து New + → Web Service → GitHub மூலம் tnnhmef-website repository-ஐ தேர்வு செய்யவும். Build Command: npm install. Start Command: npm start.
-4. Render Environment-ல் DATABASE_URL அமைக்கவும். NODE_ENV=production அமைக்கவும்.
-5. உங்கள் கணினியில் இந்த folder-ல் CMD திறந்து node setup-admin.js இயக்கவும். காட்டப்படும் ADMIN_USERNAME, ADMIN_SALT, ADMIN_PASSWORD_HASH ஆகிய மூன்றையும் Render Environment-ல் தனித்தனியாக அமைக்கவும். கடவுச்சொல் திரையில் தெரியும்; தனியாகச் செய்யவும். யாரிடமும் பகிர வேண்டாம்.
-6. Render Deploy முடிந்ததும் கிடைக்கும் இணைய முகவரியில் முதலில் பதிவு, Login, Admin செயல்பாடுகளைச் சோதிக்கவும்.
-7. Render-ல் Custom Domain பகுதியில் www.tnnhmef.org சேர்க்கவும். அங்கு காட்டும் DNS விவரங்களை மட்டும் GoDaddy DNS-ல் அப்படியே சேர்க்கவும்.
+1. இந்த ZIP-ஐ Extract செய்யவும். உள்ளே உள்ள tnnhmef-website-main கோப்புறையைத் திறக்கவும்.
+2. அந்தக் கோப்புறையின் உள்ளே உள்ள அனைத்து Website கோப்புகளையும் GitHub-ல் உள்ள tnnhmef-website Repository-யின் main Branch-ல் Upload செய்யவும்.
+3. .env, data/store.json, data/admin.json, node_modules போன்றவற்றை Upload செய்ய வேண்டாம். இந்த ZIP-ல் உண்மையான உறுப்பினர் Database அல்லது Hosting Secret சேர்க்கப்படவில்லை.
+4. GitHub Commit செய்த பிறகு Render தானாக Deploy ஆகும். Deploy நிலை Live ஆகும் வரை காத்திருக்கவும்.
+5. Render-ல் ஏற்கனவே உள்ள DATABASE_URL, ADMIN_USERNAME, ADMIN_SALT, ADMIN_PASSWORD_HASH, Resend / OTP அமைப்புகளை மாற்றவோ நீக்கவோ வேண்டாம். புதிய Database உருவாக்க வேண்டாம்.
+6. Website திறந்ததும் முதலில் Admin Login செய்து Database Backup பதிவிறக்கம் செய்யவும்.
+7. TEST DATA CLEAR செய்வதற்கு முன் Backup எடுத்துவிட்டு, TEST என்று உறுதியாக அடையாளம் கண்ட பதிவுகளை மட்டுமே குறிக்கவும். பிறகு CLEAR TEST DATA என்று உள்ளிட்டு Clear செய்யவும்.
+8. Gallery-க்கு Admin Dashboard > Gallery பகுதியில் Album பெயர், தேதி, மாவட்டம், புகைப்படங்களைச் சேர்க்கவும். எல்லா Albums-ஐயும் செயலில் உள்ள உறுப்பினர்கள் Member Portal-ல் பார்க்கலாம். “Public Gallery” தேர்வு செய்த Albums-ஐ /gallery.html முகவரியில் அனைவரும் பார்க்கலாம்.
+9. ₹500 புதிய உறுப்பினர் விண்ணப்பத்தில் பாஸ்போர்ட் அளவு JPG / PNG / WEBP புகைப்படம் கட்டாயம். Admin ஒப்புதல் பிறகு Member ID மற்றும் 4 மாத அட்டை உருவாகும். ₹100 உறுப்பினருக்கு ID Card கிடையாது. Renewal ₹400.
 
-கவனம்: GitHub Pages மட்டும் Backend-ஐ இயக்காது. இந்த package-ஐ Render Web Service-ஆக deploy செய்ய வேண்டும். Database free tier-க்கு வரம்புகள் இருக்கலாம். UPI பணம் தானாக verify ஆகாது; Admin வங்கி/UPI-ல் சரிபார்த்து Approve செய்ய வேண்டும்.
+பாதுகாப்பு குறிப்புகள்
+- இந்த Build Deploy செய்தாலே Live Database பதிவுகள் அழியாது.
+- TEST DATA CLEAR என்பது Admin தெளிவாகக் குறித்த TEST உறுப்பினர் பதிவுகள் மற்றும் அதனுடன் தொடர்புடைய Payment / Renewal பதிவுகளை மட்டும் நீக்கும்.
+- Backup JSON-ல் தனிப்பட்ட உறுப்பினர் விவரங்களும் Password Hash-களும் இருக்கும். பாதுகாப்பாக வைத்திருக்கவும்; பகிர வேண்டாம்.
+- QR சரிபார்ப்பு பக்கத்தில் Member ID, பெயர், மாவட்டம், Active நிலை மட்டுமே காட்டப்படும். QR படம் உருவாக்க api.qrserver.com பயன்படுத்தப்படுகிறது; QR-ல் உறுப்பினர் ID-க்கு உரிய verification URL மட்டுமே அனுப்பப்படும்.
+- Gallery புகைப்படங்களுக்கு மொத்தம் 20 MB வரம்பு; ஒரு Album-க்கு அதிகபட்சம் 8 புகைப்படங்கள். புகைப்படங்கள் Upload-க்கு முன் சுருக்கப்படும்.
+- Render / Neon இலவச திட்டங்களுக்கு சேமிப்பு மற்றும் பயன்பாட்டு வரம்புகள் இருக்கலாம்.

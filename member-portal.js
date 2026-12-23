@@ -37,6 +37,21 @@ function addField(parent, label, value) {
   const box = document.createElement('div'); box.className = 'kv';
   text(box, 'small', label); text(box, 'strong', value || '—'); parent.appendChild(box);
 }
+async function loadMemberGallery(){
+  const host=$('#memberGalleryAlbums');if(!host)return;host.replaceChildren();
+  try{
+    const data=await api('/api/member/gallery');
+    if(!data.albums.length){text(host,'p','புகைப்படங்கள் இன்னும் பதிவேற்றப்படவில்லை.','workspace-note');return;}
+    data.albums.forEach(album=>{
+      const card=document.createElement('article');card.className='member-gallery-album';
+      text(card,'h3',album.title);text(card,'p',`${date(album.eventDate)}${album.district?' • '+album.district:''}`,'gallery-meta');
+      const grid=document.createElement('div');grid.className='member-gallery-photos';
+      album.photos.forEach((src,index)=>{const img=document.createElement('img');img.src=src;img.alt=`${album.title} – ${index+1}`;img.loading='lazy';img.addEventListener('click',()=>{const viewer=document.createElement('div');viewer.className='gallery-lightbox';const full=document.createElement('img');full.src=src;full.alt=img.alt;viewer.appendChild(full);viewer.addEventListener('click',()=>viewer.remove());document.body.appendChild(viewer);});grid.appendChild(img);});
+      card.appendChild(grid);host.appendChild(card);
+    });
+  }catch(e){text(host,'p',e.message,'workspace-note');}
+}
+
 async function loadDirectory() {
   const rows = $('#directoryRows'); rows.replaceChildren();
   try {
@@ -77,20 +92,35 @@ function renderHistory(member, history) {
 }
 function renderCard(member, active) {
   const card = $('#digitalCard'); card.replaceChildren();
-  if (!active) { text(card, 'div', 'அங்கீகரிக்கப்பட்ட, செல்லுபடியாகும் 4 மாத அட்டை கிடைத்த பிறகு இங்கு டிஜிட்டல் அட்டை காண்பிக்கப்படும்.', 'tiny'); return; }
-  const wrap = document.createElement('div'); wrap.className = 'card-id';
+  if (!active) { text(card, 'div', 'அங்கீகரிக்கப்பட்ட, செயலில் உள்ள 4 மாத அட்டை கிடைத்த பிறகு இங்கு டிஜிட்டல் அட்டை காண்பிக்கப்படும்.', 'tiny'); return; }
+  const wrap = document.createElement('div'); wrap.className = 'card-id professional-id-card';
   const head = document.createElement('div'); head.className = 'card-head';
-  const img = document.createElement('img'); img.src = 'logo.jpg'; img.alt = 'TN NHMEF Logo';
-  const title = document.createElement('div'); text(title, 'strong', 'தமிழ்நாடு NHM பணியாளர் கூட்டமைப்பு'); text(title, 'small', 'TN NHM EMPLOYEES FEDERATION');
-  head.append(img, title); wrap.appendChild(head);
-  text(wrap, 'div', member.name, 'card-name');
-  const meta = document.createElement('div'); meta.className = 'card-meta';
-  [['உறுப்பினர் எண்', member.memberNumber], ['மாவட்டம்', member.district], ['பணியிடம்', member.workplace], ['செல்லுபடியாகும் நாள்', date(member.cardExpiresAt)]].forEach(([label, value]) => {
-    const item = document.createElement('div'); text(item, 'span', label); text(item, 'strong', value || '—'); meta.appendChild(item);
-  });
-  wrap.appendChild(meta); text(wrap, 'p', '4 மாத உறுப்பினர் அட்டை • TN NHMEF', 'tiny'); card.appendChild(wrap);
-  const print = document.createElement('button'); print.className = 'btn secondary'; print.textContent = 'அட்டையை Print / Save PDF'; print.style.marginTop = '12px'; print.onclick = () => window.print(); card.appendChild(print);
+  const logo = document.createElement('img'); logo.src = 'logo.jpg'; logo.alt = 'TN NHMEF Logo';
+  const title = document.createElement('div'); text(title, 'strong', 'தமிழ்நாடு NHM பணியாளர் கூட்டமைப்பு'); text(title, 'small', 'TAMIL NADU NHM EMPLOYEES FEDERATION');
+  head.append(logo, title); wrap.appendChild(head);
+  const body = document.createElement('div'); body.className='id-card-body';
+  const photo = document.createElement('img'); photo.className='id-card-photo'; photo.src=member.photoData || 'logo.jpg'; photo.alt='உறுப்பினர் புகைப்படம்';
+  const details = document.createElement('div'); details.className='id-card-details';
+  text(details,'div',member.name,'card-name');
+  [['உறுப்பினர் எண்',member.memberNumber],['மாவட்டம்',member.district]].forEach(([label,value])=>{const line=document.createElement('div');text(line,'small',label);text(line,'strong',value||'—');details.appendChild(line);});
+  body.append(photo,details); wrap.appendChild(body);
+  const qrWrap=document.createElement('div');qrWrap.className='id-card-qr-wrap';
+  const verifyUrl=`${location.origin}/verify.html?id=${encodeURIComponent(member.memberNumber)}`;
+  const qr=document.createElement('img');qr.className='id-card-qr';qr.alt='உறுப்பினர் QR சரிபார்ப்பு';qr.src=`https://api.qrserver.com/v1/create-qr-code/?size=110x110&data=${encodeURIComponent(verifyUrl)}`;
+  text(qrWrap,'small','QR சரிபார்ப்பு');qrWrap.appendChild(qr);wrap.appendChild(qrWrap);
+  const sign=document.createElement('div');sign.className='id-card-signatures';
+  [['மாநிலத் தலைவர்',''],['மாநில பொதுச்செயலாளர்','']].forEach(([label])=>{const area=document.createElement('div');text(area,'span','');text(area,'small',label);sign.appendChild(area);});
+  wrap.appendChild(sign);card.appendChild(wrap);
+  const print = document.createElement('button'); print.className = 'btn secondary'; print.textContent = 'உறுப்பினர் அட்டை PDF பதிவிறக்கம்'; print.style.marginTop = '12px'; print.onclick = () => printMemberCard(member); card.appendChild(print);
 }
+function printMemberCard(member){
+  const w=window.open('','_blank');if(!w){showMessage('Pop-up அனுமதியைத் திறந்து மீண்டும் முயற்சிக்கவும்.');return;}
+  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const verifyUrl=`${location.origin}/verify.html?id=${encodeURIComponent(member.memberNumber)}`;
+  const qr=`https://api.qrserver.com/v1/create-qr-code/?size=120x120&data=${encodeURIComponent(verifyUrl)}`;
+  w.document.write(`<!doctype html><html lang="ta"><meta charset="utf-8"><title>TN NHMEF ID Card</title><style>@page{size:86mm 54mm;margin:0}*{box-sizing:border-box}body{margin:0;font-family:Arial,sans-serif}.card{width:86mm;height:54mm;padding:4mm 5mm;border:1px solid #b99a53;border-radius:3mm;position:relative;overflow:hidden;color:#132b48;background:linear-gradient(135deg,#fff,#f4f0e5)}header{display:flex;align-items:center;gap:3mm;border-bottom:1px solid #c7aa68;padding-bottom:2mm}header img{width:13mm;height:13mm;object-fit:contain}header strong{font-size:10pt;display:block}header small{font-size:5.5pt}.body{display:flex;gap:3mm;margin-top:3mm}.photo{width:19mm;height:23mm;object-fit:cover;border:1px solid #b99a53}.details{flex:1}.name{font-size:11pt;font-weight:bold;margin-bottom:2mm}.details small{display:block;font-size:6pt;color:#596575;margin-top:1mm}.details b{font-size:8pt}.qr{width:17mm;height:17mm;object-fit:contain}.qrbox{position:absolute;right:5mm;top:20mm;text-align:center;font-size:5pt}.sign{position:absolute;left:5mm;right:5mm;bottom:3mm;display:flex;justify-content:space-between}.sign div{width:35%;border-top:1px solid #65758a;text-align:center;padding-top:1mm;font-size:5.5pt}.id{font-size:8pt;font-weight:bold;color:#9b7730}</style><div class="card"><header><img src="${location.origin}/logo.jpg"><div><strong>தமிழ்நாடு NHM பணியாளர் கூட்டமைப்பு</strong><small>TAMIL NADU NHM EMPLOYEES FEDERATION</small></div></header><div class="body"><img class="photo" src="${member.photoData||location.origin+'/logo.jpg'}"><div class="details"><div class="name">${esc(member.name)}</div><small>உறுப்பினர் எண்</small><b class="id">${esc(member.memberNumber)}</b><small>மாவட்டம்</small><b>${esc(member.district)}</b></div></div><div class="qrbox"><img class="qr" src="${qr}"><div>QR சரிபார்ப்பு</div></div><div class="sign"><div>மாநிலத் தலைவர்</div><div>மாநில பொதுச்செயலாளர்</div></div></div></html>`);w.document.close();setTimeout(()=>w.print(),1200);
+}
+
 async function saveDirectoryVisibility() {
   const input = $('#directoryVisibility'); const message = $('#directoryVisibilityMsg');
   input.disabled = true;
@@ -143,6 +173,7 @@ async function load() {
   if (data.active) await loadDirectory();
   else { const rows = $('#directoryRows'); rows.replaceChildren(); const tr = rows.insertRow(); const td = tr.insertCell(); td.colSpan = 3; td.textContent = 'செயலில் உள்ள 4 மாத அட்டை கொண்ட உறுப்பினர்கள் மட்டுமே இந்தப் பட்டியலைப் பார்க்க முடியும்.'; }
   renderHistory(member, data.renewalHistory || []);
+  await loadMemberGallery();
 }
 $('#search').addEventListener('input', renderDirectory);
 $('#districtFilter').addEventListener('change', renderDirectory);

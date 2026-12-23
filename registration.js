@@ -42,6 +42,14 @@ $('#joinForm').addEventListener('submit', async e => {
   if (!selectedPlan || !planDetails[selectedPlan]) { message.textContent='முதலில் கட்டணத் தேர்வை முடிக்கவும்.'; return; }
   if (data.password !== data.confirmPassword) { message.textContent='இரண்டு கடவுச்சொற்களும் ஒன்றாக இல்லை.'; message.style.color='#a32929'; return; }
   delete data.confirmPassword; data.membershipPlan=selectedPlan;
+  delete data.memberPhoto;
+  const photoFile = $('#memberPhoto')?.files?.[0];
+  if (selectedPlan === 'registration_card' && !photoFile) { message.textContent='₹500 உறுப்பினர் அட்டைக்குப் புகைப்படம் அவசியம்.'; message.style.color='#a32929'; return; }
+  if (photoFile) {
+    try { data.photoData = await compressMemberPhoto(photoFile); }
+    catch (err) { message.textContent=err.message; message.style.color='#a32929'; return; }
+  }
+
   button.disabled=true; button.textContent='சமர்ப்பிக்கப்படுகிறது...'; message.textContent='';
   try {
     const result=await api('/api/register',{method:'POST',body:JSON.stringify(data)});
@@ -51,3 +59,8 @@ $('#joinForm').addEventListener('submit', async e => {
   } catch (err) { message.textContent=err.message; message.style.color='#a32929'; }
   finally { button.disabled=false; if(!button.classList.contains('hidden')) button.textContent='விண்ணப்பத்தைச் சமர்ப்பிக்கவும்'; }
 });
+
+async function compressMemberPhoto(file){
+  if(!/^image\/(jpeg|png|webp)$/.test(file.type)) throw new Error('JPG, PNG அல்லது WEBP புகைப்படத்தை மட்டும் தேர்வு செய்யவும்.');
+  return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(new Error('புகைப்படத்தைப் படிக்க முடியவில்லை.'));reader.onload=()=>{const img=new Image();img.onerror=()=>reject(new Error('புகைப்படத்தைத் திறக்க முடியவில்லை.'));img.onload=()=>{const scale=Math.min(1,600/Math.max(img.width,img.height));const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale));canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);let q=.68,data=canvas.toDataURL('image/jpeg',q);while(data.length>220000&&q>.35){q-=.06;data=canvas.toDataURL('image/jpeg',q);}if(data.length>240000)reject(new Error('புகைப்படத்தின் அளவு அதிகமாக உள்ளது. சிறிய புகைப்படத்தைத் தேர்வு செய்யவும்.'));else resolve(data);};img.src=reader.result;};reader.readAsDataURL(file);});
+}
