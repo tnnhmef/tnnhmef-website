@@ -171,48 +171,6 @@ function uniqueNotices(items) {
   });
 }
 
-function whatsappConfiguration() {
-  const required = ['WHATSAPP_ACCESS_TOKEN','WHATSAPP_PHONE_NUMBER_ID','WHATSAPP_TEMPLATE_NAME','WHATSAPP_GRAPH_API_VERSION'];
-  const missing = required.filter(k => !process.env[k]);
-  return { configured: missing.length === 0, missing };
-}
-async function sendWhatsAppReceipt(member, receipt) {
-  if (member.whatsappConsent !== true) return { sent: false, reason: 'no_consent' };
-  const config = whatsappConfiguration();
-  if (!config.configured) return { sent: false, reason: 'not_configured', missing: config.missing };
-  const to = `91${member.phone}`;
-  const validUntil = receipt.cardExpiresAt ? new Date(receipt.cardExpiresAt).toLocaleDateString('en-IN') : '4 மாத அட்டை வழங்கப்படவில்லை';
-  const parameters = [member.name, member.memberNumber || 'ஒதுக்கீடு நிலுவை', receipt.type, String(receipt.amount), receipt.transactionId, validUntil]
-    .map(text => ({ type: 'text', text: String(text || '-') }));
-  const url = `https://graph.facebook.com/${process.env.WHATSAPP_GRAPH_API_VERSION}/${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`;
-  try {
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: { 'Authorization': `Bearer ${process.env.WHATSAPP_ACCESS_TOKEN}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        messaging_product: 'whatsapp', recipient_type: 'individual', to, type: 'template',
-        template: { name: process.env.WHATSAPP_TEMPLATE_NAME, language: { code: process.env.WHATSAPP_TEMPLATE_LANGUAGE_CODE || 'ta' }, components: [{ type: 'body', parameters }] }
-      }),
-      signal: AbortSignal.timeout(12000)
-    });
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      console.error('WhatsApp receipt failed:', JSON.stringify(result).slice(0, 1200));
-      return { sent: false, reason: 'api_error' };
-    }
-    return { sent: true, messageId: result.messages?.[0]?.id || null };
-  } catch (error) {
-    console.error('WhatsApp receipt error:', error.message);
-    return { sent: false, reason: 'network_error' };
-  }
-}
-async function saveWhatsAppReceiptStatus(target, result) {
-  target.whatsappReceiptStatus = result.sent ? 'sent' : (result.reason || 'failed');
-  target.whatsappReceiptSentAt = result.sent ? new Date().toISOString() : null;
-  target.whatsappMessageId = result.sent ? result.messageId : null;
-  await persist();
-}
-
 // Admin recovery codes are short-lived, single-use, rate-limited, and kept only in memory.
 const adminRecoveryCodes = new Map();
 function getAdminCredentials() {
@@ -262,7 +220,6 @@ async function api(req, res, pathname) {
     const plans = { registration: 100, registration_card: 500 };
     const membershipPlan = clean(b.membershipPlan, 40);
     const paidAmount = plans[membershipPlan];
-    const whatsappConsent = b.whatsappConsent === 'yes';
     const directoryVisible = b.directoryConsent === 'yes';
     if (!name || !validPhone(phone) || !districts.includes(district) || !workplace || !paidAmount || password.length < 8 || password.length > 128) return fail(res, 400, 'அனைத்து கட்டாய விவரங்களையும் சரியாக நிரப்பவும். கடவுச்சொல் குறைந்தது 8 எழுத்துகள் இருக்க வேண்டும்.');
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail(res, 400, 'மின்னஞ்சல் முகவரி சரியானதாக இல்லை.');
@@ -279,7 +236,7 @@ async function api(req, res, pathname) {
       : 'இந்த விவரங்களுக்கு ஏற்கனவே விண்ணப்பம் உள்ளது. புதிய பதிவு செய்யாமல் Member Login செய்து அதன் நிலையைப் பார்க்கவும்.');
     if (txn && (store.members.some(m => m.transactionId === txn) || store.renewals.some(r => r.transactionId === txn) || store.payments.some(p => p.transactionId === txn))) return fail(res, 409, 'இந்த Transaction ID ஏற்கனவே பயன்படுத்தப்பட்டுள்ளது. சரியான Transaction ID-ஐ உள்ளிடவும்.');
     const pass = await hashPassword(password);
-    const member = { id: crypto.randomUUID(), memberNumber: null, name, fatherName, dateOfBirth, gender, address, phone, district, workplace, role, email, membershipPlan, paidAmount, transactionId: txn, whatsappConsent, directoryVisible, notes, passwordSalt: pass.salt, passwordHash: pass.hash, status: 'pending', createdAt: new Date().toISOString(), approvedAt: null, cardIssuedAt: null, cardExpiresAt: null, whatsappReceiptStatus: 'not_sent', whatsappReceiptSentAt: null };
+    const member = { id: crypto.randomUUID(), memberNumber: null, name, fatherName, dateOfBirth, gender, address, phone, district, workplace, role, email, membershipPlan, paidAmount, transactionId: txn, directoryVisible, notes, passwordSalt: pass.salt, passwordHash: pass.hash, status: 'pending', createdAt: new Date().toISOString(), approvedAt: null, cardIssuedAt: null, cardExpiresAt: null };
     store.members.push(member);
     store.payments.push({ id: crypto.randomUUID(), memberId: member.id, type: membershipPlan === 'registration' ? 'monthly_100' : 'initial_500', monthKey: membershipPlan === 'registration' ? new Date(Date.now() + 330*60*1000).toISOString().slice(0,7) : null, amount: paidAmount, transactionId: txn, status: 'pending', createdAt: member.createdAt, approvedAt: null });
     await persist();
@@ -429,10 +386,10 @@ async function api(req, res, pathname) {
 
   if (req.method === 'GET' && pathname === '/api/admin/data') {
     const session = requireSession(req, res, 'admin'); if (!session) return;
-    const members = [...store.members].sort((a,b) => b.createdAt.localeCompare(a.createdAt)).map(m => ({ ...safeMember(m), transactionId: m.transactionId, notes: m.notes, whatsappConsent: m.whatsappConsent === true, whatsappReceiptStatus: m.whatsappReceiptStatus || 'not_sent', whatsappReceiptSentAt: m.whatsappReceiptSentAt || null }));
-    const renewals = store.renewals.map(r => ({ ...r, whatsappReceiptStatus: r.whatsappReceiptStatus || 'not_sent', whatsappReceiptSentAt: r.whatsappReceiptSentAt || null, member: (() => { const m = store.members.find(x => x.id === r.memberId); return m ? { id:m.id, name:m.name, phone:m.phone, memberNumber:m.memberNumber, district:m.district, whatsappConsent:m.whatsappConsent === true } : null; })() }));
+    const members = [...store.members].sort((a,b) => b.createdAt.localeCompare(a.createdAt)).map(m => ({ ...safeMember(m), transactionId: m.transactionId, notes: m.notes }));
+    const renewals = store.renewals.map(r => ({ ...r, member: (() => { const m = store.members.find(x => x.id === r.memberId); return m ? { id:m.id, name:m.name, phone:m.phone, memberNumber:m.memberNumber, district:m.district } : null; })() }));
     const payments = store.payments.map(p => ({ ...p, member: (() => { const m = store.members.find(x => x.id === p.memberId); return m ? { id:m.id, name:m.name, phone:m.phone, memberNumber:m.memberNumber, district:m.district } : null; })() }));
-    return json(res, 200, { ok: true, members, renewals, payments, pendingAmount: payments.filter(p => p.status === 'pending').reduce((sum,p) => sum + Number(p.amount || 0),0) + store.renewals.filter(r => r.status === 'pending').reduce((sum,r) => sum + Number(r.amount || 0),0), notices: uniqueNotices(store.notices).map(publicNotice), officeBearers: [...store.officeBearers].map(publicOfficeBearer), whatsappConfigured: whatsappConfiguration().configured });
+    return json(res, 200, { ok: true, members, renewals, payments, pendingAmount: payments.filter(p => p.status === 'pending').reduce((sum,p) => sum + Number(p.amount || 0),0) + store.renewals.filter(r => r.status === 'pending').reduce((sum,r) => sum + Number(r.amount || 0),0), notices: uniqueNotices(store.notices).map(publicNotice), officeBearers: [...store.officeBearers].map(publicOfficeBearer) });
   }
   const approveMatch = pathname.match(/^\/api\/admin\/members\/([a-f0-9-]+)\/(approve|reject)$/i);
   if (req.method === 'POST' && approveMatch) {
@@ -446,19 +403,7 @@ async function api(req, res, pathname) {
     const initialPayment = store.payments.find(p => p.memberId === member.id && p.status === 'pending');
     if (initialPayment) { initialPayment.status = 'approved'; initialPayment.approvedAt = member.approvedAt; }
     await persist();
-    const receipt = await sendWhatsAppReceipt(member, { type: 'புதிய உறுப்பினர் கட்டணம்', amount: member.paidAmount, transactionId: member.transactionId, cardExpiresAt: member.cardExpiresAt });
-    await saveWhatsAppReceiptStatus(member, receipt);
-    return json(res, 200, { ok:true, message: member.paidAmount === 500 ? 'உறுப்பினர் அங்கீகரிக்கப்பட்டு Member ID மற்றும் 4 மாத அட்டை வழங்கப்பட்டது.' : '₹100 மாதாந்திர உறுப்பினர் பதிவு அங்கீகரிக்கப்பட்டது.', whatsapp: receipt });
-  }
-  const memberReceiptRetry = pathname.match(/^\/api\/admin\/members\/([a-f0-9-]+)\/whatsapp-receipt$/i);
-  if (req.method === 'POST' && memberReceiptRetry) {
-    const session = requireSession(req, res, 'admin'); if (!session) return;
-    const member = store.members.find(m => m.id === memberReceiptRetry[1]);
-    if (!member || member.status !== 'approved') return fail(res, 404, 'அங்கீகரிக்கப்பட்ட உறுப்பினர் கிடைக்கவில்லை.');
-    if (member.whatsappReceiptStatus === 'sent') return fail(res, 409, 'WhatsApp ரசீது ஏற்கனவே அனுப்பப்பட்டுள்ளது.');
-    const receipt = await sendWhatsAppReceipt(member, { type: 'புதிய உறுப்பினர் கட்டணம்', amount: member.paidAmount, transactionId: member.transactionId, cardExpiresAt: member.cardExpiresAt });
-    await saveWhatsAppReceiptStatus(member, receipt);
-    return json(res, receipt.sent ? 200 : 502, { ok: receipt.sent, whatsapp: receipt, message: receipt.sent ? 'WhatsApp ரசீது அனுப்பப்பட்டது.' : 'WhatsApp அனுப்ப முடியவில்லை. அமைப்புகளைச் சரிபார்த்து மீண்டும் முயற்சிக்கவும்.' });
+    return json(res, 200, { ok:true, message: member.paidAmount === 500 ? 'உறுப்பினர் அங்கீகரிக்கப்பட்டு Member ID மற்றும் 4 மாத அட்டை வழங்கப்பட்டது.' : '₹100 மாதாந்திர உறுப்பினர் பதிவு அங்கீகரிக்கப்பட்டது.' });
   }
 
   const renewalMatch = pathname.match(/^\/api\/admin\/renewals\/([a-f0-9-]+)\/(approve|reject)$/i);
@@ -481,28 +426,10 @@ async function api(req, res, pathname) {
     if (renewalMatch[2] === 'approve') {
       const linkedPayment = store.payments.find(p => p.memberId === member.id && p.transactionId === renewal.transactionId);
       if (linkedPayment) { linkedPayment.status = 'approved'; linkedPayment.approvedAt = new Date().toISOString(); }
-      const receipt = await sendWhatsAppReceipt(member, { type: '4 மாத அட்டை Renewal', amount: renewal.amount, transactionId: renewal.transactionId, cardExpiresAt: member.cardExpiresAt });
-      renewal.whatsappReceiptStatus = receipt.sent ? 'sent' : (receipt.reason || 'failed');
-      renewal.whatsappReceiptSentAt = receipt.sent ? new Date().toISOString() : null;
-      renewal.whatsappMessageId = receipt.sent ? receipt.messageId : null;
       await persist();
-      return json(res, 200, { ok:true, message: member.memberNumber ? '4 மாத உறுப்பினர் அட்டை Renewal செய்யப்பட்டது.' : '₹500 நலநிதி ஒப்புதல் பெற்றது. Member ID மற்றும் 4 மாத அட்டை வழங்கப்பட்டது.', whatsapp: receipt });
+      return json(res, 200, { ok:true, message: member.memberNumber ? '4 மாத உறுப்பினர் அட்டை Renewal செய்யப்பட்டது.' : '₹500 நலநிதி ஒப்புதல் பெற்றது. Member ID மற்றும் 4 மாத அட்டை வழங்கப்பட்டது.' });
     }
     return json(res, 200, { ok:true, message: 'Renewal கோரிக்கை நிராகரிக்கப்பட்டது.' });
-  }
-  const renewalReceiptRetry = pathname.match(/^\/api\/admin\/renewals\/([a-f0-9-]+)\/whatsapp-receipt$/i);
-  if (req.method === 'POST' && renewalReceiptRetry) {
-    const session = requireSession(req, res, 'admin'); if (!session) return;
-    const renewal = store.renewals.find(r => r.id === renewalReceiptRetry[1]);
-    if (!renewal || renewal.status !== 'approved') return fail(res, 404, 'அங்கீகரிக்கப்பட்ட Renewal கிடைக்கவில்லை.');
-    if (renewal.whatsappReceiptStatus === 'sent') return fail(res, 409, 'WhatsApp ரசீது ஏற்கனவே அனுப்பப்பட்டுள்ளது.');
-    const member = store.members.find(m => m.id === renewal.memberId); if (!member) return fail(res, 404, 'உறுப்பினர் கிடைக்கவில்லை.');
-    const receipt = await sendWhatsAppReceipt(member, { type: '4 மாத அட்டை Renewal', amount: renewal.amount, transactionId: renewal.transactionId, cardExpiresAt: member.cardExpiresAt });
-    renewal.whatsappReceiptStatus = receipt.sent ? 'sent' : (receipt.reason || 'failed');
-    renewal.whatsappReceiptSentAt = receipt.sent ? new Date().toISOString() : null;
-    renewal.whatsappMessageId = receipt.sent ? receipt.messageId : null;
-    await persist();
-    return json(res, receipt.sent ? 200 : 502, { ok: receipt.sent, whatsapp: receipt, message: receipt.sent ? 'WhatsApp ரசீது அனுப்பப்பட்டது.' : 'WhatsApp அனுப்ப முடியவில்லை. அமைப்புகளைச் சரிபார்த்து மீண்டும் முயற்சிக்கவும்.' });
   }
   if (req.method === 'POST' && pathname === '/api/admin/notices') {
     const session = requireSession(req, res, 'admin'); if (!session) return;

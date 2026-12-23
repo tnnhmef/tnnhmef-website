@@ -19,7 +19,7 @@ Database:
 
 பாதுகாப்பு:
 - .env மற்றும் credentials ZIP-ல் சேர்க்கப்படவில்லை.
-- WhatsApp-ல் membership card PDF அனுப்பும் வசதி இல்லை.
+- WhatsApp மூலம் ரசீது அல்லது உறுப்பினர் அட்டை தானாக அனுப்பும் வசதி இல்லை.
 - UPI பரிவர்த்தனை தானாக verify ஆகாது; Admin வங்கி பதிவைச் சரிபார்த்து approve செய்ய வேண்டும்.
 
 Deployment:
