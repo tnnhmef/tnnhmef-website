@@ -8,8 +8,8 @@ const api = async (url, options = {}) => {
 };
 let selectedPlan = '';
 const planDetails = {
-  registration: { amount: 100, label: 'பதிவு மட்டும்', card: false },
-  registration_card: { amount: 600, label: 'பதிவு + 4 மாத உறுப்பினர் அட்டை', card: true }
+  registration: { amount: 100, label: '₹100 மாதாந்திர உறுப்பினர்', card: false },
+  registration_card: { amount: 500, label: 'நலநிதி + 4 மாத உறுப்பினர் அட்டை', card: true }
 };
 function setStep(active) {
   ['step1','step2','step3'].forEach((id,i) => $('#'+id).classList.toggle('active', i === active-1));
@@ -46,7 +46,7 @@ $('#joinForm').addEventListener('submit', async e => {
   try {
     const result=await api('/api/register',{method:'POST',body:JSON.stringify(data)});
     message.style.color='#17643a';
-    message.textContent=`${result.message} விண்ணப்பக் குறிப்பு எண்: ${result.reference}. கட்டணத்தை நிர்வாகி சரிபார்த்து ஒப்புதல் அளித்த பிறகு WhatsApp ரசீது அனுப்பப்படும்.`;
+    message.textContent=`${result.message} விண்ணப்பக் குறிப்பு எண்: ${result.reference}. கட்டணத்தை நிர்வாகி சரிபார்த்து ஒப்புதல் அளித்த பிறகு கட்டண ரசீது நிர்வாகப் பதிவில் கிடைக்கும்.`;
     form.reset(); button.classList.add('hidden');
   } catch (err) { message.textContent=err.message; message.style.color='#a32929'; }
   finally { button.disabled=false; if(!button.classList.contains('hidden')) button.textContent='விண்ணப்பத்தைச் சமர்ப்பிக்கவும்'; }

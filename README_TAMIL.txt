@@ -1,15 +1,28 @@
-TN NHMEF – Membership ₹600 update bundle
+TN NHMEF – தற்போதைய உறுப்பினர் கட்டண BUILD
 
-இந்த ZIP-ல் மாற்றியமைக்கப்பட்ட replacement files:
-1. server.js – ₹600 approval, global sequential TNHMEF member number, 4-month card, renewal மற்றும் duplicate registration checks.
-2. registration.js – ₹600 card plan amount.
-3. admin-dashboard.js – ₹600 renewal approval confirmation.
-4. admin-dashboard.html – dashboard-ல் ₹600 விளக்கம்.
+கட்டண விதிகள்:
+1. ₹100 திட்டம்: ஒவ்வொரு மாதமும் ₹100; Member ID / அட்டை இல்லை.
+2. ₹500 முழு உறுப்பினர்: நிர்வாக ஒப்புதலுக்குப் பிறகு தொடர்ச்சியான TNHMEF Member ID மற்றும் 4 மாத அட்டை.
+3. Renewal: ₹400; பழைய Member ID மாறாது; ஒப்புதலுக்குப் பிறகு மேலும் 4 மாதங்கள்.
 
-முக்கியம்:
-- இது முழு website ZIP அல்ல; மாற்ற வேண்டிய கோப்புகள் மட்டும் உள்ள bundle.
-- GitHub-ல் உள்ள அதே பெயருடைய கோப்புகளை மட்டும் மாற்றவும்.
-- server.js-ஐ project root-ல் வைக்கவும்.
-- registration.js மற்றும் admin-dashboard.js / admin-dashboard.html ஆகியவற்றை உங்கள் தற்போதைய repository-யில் அவை இருக்கும் public folder இடத்தில் வைக்கவும்.
-- .env, database URL, Resend keys அல்லது பிற ரகசிய அமைப்புகளை இந்த ZIP-ல் சேர்க்கவில்லை.
-- Deploy செய்வதற்கு முன் தற்போதைய repository-யின் backup வைத்துக்கொள்ளவும்.
+Admin Dashboard:
+- உறுப்பினர் விண்ணப்பம் மற்றும் Renewal approval.
+- ₹100 மாதாந்திர கட்டண நிலுவை, approval / rejection.
+- நிலுவைத் தொகை மற்றும் கட்டண CSV பதிவிறக்கம்.
+- உறுப்பினர் CSV, PDF ஆக Print / Save (Card மற்றும் Receipt).
+- மாவட்ட நிர்வாகி விவரம், அறிவிப்புகள்.
+
+Database:
+- DATABASE_URL இருந்தால் PostgreSQL (Neon) பயன்படுத்தப்படும்.
+- தற்போதைய tnnhmef_app_state தரவு load செய்யப்படும்; புதிய payments array அதே state-ல் சேமிக்கப்படும்.
+- DATABASE_URL இல்லாத local development-ல் மட்டுமே data/store.json fallback.
+
+பாதுகாப்பு:
+- .env மற்றும் credentials ZIP-ல் சேர்க்கப்படவில்லை.
+- WhatsApp-ல் membership card PDF அனுப்பும் வசதி இல்லை.
+- UPI பரிவர்த்தனை தானாக verify ஆகாது; Admin வங்கி பதிவைச் சரிபார்த்து approve செய்ய வேண்டும்.
+
+Deployment:
+- Render Start Command: yarn start (அல்லது npm start)
+- Node.js 18+
+- Render Environment Variables-ஐ தற்போதைய சேவையிலேயே வைத்திருக்கவும்.

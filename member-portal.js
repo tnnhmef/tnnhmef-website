@@ -4,6 +4,7 @@ if (!csrf) location.replace('member-login.html');
 const $ = s => document.querySelector(s);
 let directory = [];
 let currentMember = null;
+let currentPayments = [];
 
 function showMessage(text, good = false) {
   const el = $('#message');
@@ -65,7 +66,7 @@ function renderDirectory() {
 }
 function renderHistory(member, history) {
   const rows = $('#renewalHistoryRows'); rows.replaceChildren();
-  const entries = [{ createdAt: member.createdAt, label: 'உறுப்பினர் பதிவு', amount: member.paidAmount, status: member.status }, ...history.map(r => ({ createdAt: r.createdAt, label: '4 மாத அட்டை Renewal', amount: r.amount, status: r.status }))];
+  const entries = [{ createdAt: member.createdAt, label: 'உறுப்பினர் பதிவு', amount: member.paidAmount, status: member.status }, ...history.map(r => ({ createdAt: r.createdAt, label: '4 மாத அட்டை Renewal', amount: r.amount, status: r.status })), ...(currentPayments || []).map(p => ({ createdAt:p.createdAt, label:p.type === 'monthly_100' ? `மாதாந்திர கட்டணம் ${p.monthKey || ''}` : p.type, amount:p.amount, status:p.status }))];
   entries.sort((a,b) => new Date(b.createdAt) - new Date(a.createdAt));
   if (!entries.length) { const tr = rows.insertRow(); const td = tr.insertCell(); td.colSpan = 4; td.textContent = 'கட்டண வரலாறு இல்லை.'; return; }
   entries.forEach(item => {
@@ -103,12 +104,17 @@ async function saveDirectoryVisibility() {
 }
 async function load() {
   const data = await api('/api/member/me');
-  const member = data.member; currentMember = member;
+  const member = data.member; currentMember = member; currentPayments = data.paymentHistory || [];
+  const monthlyPanel = $('#monthlyPaymentPanel'); if (monthlyPanel) monthlyPanel.style.display = (Number(member.paidAmount) === 100 && member.status === 'approved' && !data.monthlyAccessActive) ? 'block' : 'none';
+  if(data.monthlyPaymentPending && $('#monthlyPayMessage')) { $('#monthlyPayMessage').textContent='இந்த மாதக் கட்டணம் நிர்வாகி சரிபார்ப்பில் உள்ளது. மீண்டும் சமர்ப்பிக்க வேண்டாம்.'; $('#monthlyPayButton').disabled=true; }
+  ['cardPanel','renewalPanel','directoryPanel'].forEach(id=>{const el=document.getElementById(id);if(el && Number(member.paidAmount)===100) el.style.display='none';});
+  const profilePanel = $('#profile')?.closest('.workspace-card'); if(profilePanel && Number(member.paidAmount)===100 && !data.monthlyAccessActive) profilePanel.style.display='none';
   const status = $('#statusBox'); status.className = 'status';
-  if (member.status === 'pending') status.textContent = 'உங்கள் விண்ணப்பம் நிர்வாகி சரிபார்ப்பில் உள்ளது. உங்கள் மொபைல் எண் மற்றும் கடவுச்சொல் மூலம் Login செய்து விவரங்களைப் பார்க்கலாம்.';
+  if (Number(member.paidAmount) === 100 && !data.monthlyAccessActive) { status.classList.add('bad'); status.textContent = 'இந்த மாத ₹100 கட்டணம் நிலுவையில் உள்ளது. கட்டணம் செலுத்தி நிர்வாக ஒப்புதல் பெற்ற பிறகு முழு உறுப்பினர் அணுகல் திறக்கப்படும்.'; }
+  else if (member.status === 'pending') status.textContent = 'உங்கள் விண்ணப்பம் நிர்வாகி சரிபார்ப்பில் உள்ளது. உங்கள் மொபைல் எண் மற்றும் கடவுச்சொல் மூலம் Login செய்து விவரங்களைப் பார்க்கலாம்.';
   else if (member.status === 'rejected') { status.classList.add('bad'); status.textContent = 'உங்கள் விண்ணப்பம் நிராகரிக்கப்பட்டுள்ளது. விவரங்களுக்கு கூட்டமைப்பு நிர்வாகியைத் தொடர்புகொள்ளவும்.'; }
   else if (data.active) { status.classList.add('good'); status.textContent = `உங்கள் உறுப்பினர் அட்டை செயலில் உள்ளது. செல்லுபடியாகும் கடைசி நாள்: ${date(member.cardExpiresAt)}.`; }
-  else status.textContent = member.paidAmount === 100 && !member.memberNumber ? '₹100 பதிவு மட்டும். Member ID அல்லது உறுப்பினர் அட்டை வழங்கப்படாது. ₹500 நலநிதி செலுத்தி நிர்வாக ஒப்புதல் பெற்றால் Member ID மற்றும் 4 மாத அட்டை கிடைக்கும்.' : 'உங்கள் பதிவு அங்கீகரிக்கப்பட்டுள்ளது. 4 மாத அட்டை தற்போது செயலில் இல்லை.';
+  else status.textContent = member.paidAmount === 100 && !member.memberNumber ? '₹100 மாதாந்திர உறுப்பினர். Member ID அல்லது உறுப்பினர் அட்டை வழங்கப்படாது. ₹500 நலநிதி செலுத்தி நிர்வாக ஒப்புதல் பெற்றால் Member ID மற்றும் 4 மாத அட்டை கிடைக்கும்.' : 'உங்கள் பதிவு அங்கீகரிக்கப்பட்டுள்ளது. 4 மாத அட்டை தற்போது செயலில் இல்லை.';
 
   const profile = $('#profile'); profile.replaceChildren();
   addField(profile, 'உறுப்பினர் எண்', member.memberNumber || 'ஒதுக்கப்படவில்லை');
@@ -124,7 +130,7 @@ async function load() {
   else if (member.paidAmount === 100 && !member.memberNumber) { renewButton.textContent = '₹500 நலநிதி செலுத்தி Member ID / அட்டை பெற'; }
   else if (member.status !== 'approved') renewButton.textContent = 'முதலில் விண்ணப்ப அங்கீகாரம் தேவை';
   else if (!data.renewalEligible) renewButton.textContent = 'அட்டை காலாவதிக்கு 30 நாட்கள் முன் Renewal செய்யலாம்';
-  else renewButton.textContent = 'Renewal கோரிக்கை அனுப்பு – ₹500';
+  else renewButton.textContent = 'Renewal கோரிக்கை அனுப்பு – ₹400';
 
   const visibility = $('#directoryVisibility'); visibility.checked = Boolean(member.directoryVisible); visibility.disabled = member.status !== 'approved';
   visibility.onchange = saveDirectoryVisibility;
@@ -140,6 +146,7 @@ async function load() {
 }
 $('#search').addEventListener('input', renderDirectory);
 $('#districtFilter').addEventListener('change', renderDirectory);
+const monthlyForm = $('#monthlyPaymentForm'); if(monthlyForm) monthlyForm.addEventListener('submit', async e=>{e.preventDefault();const button=$('#monthlyPayButton');button.disabled=true;try{const d=await api('/api/member/monthly-payment',{method:'POST',body:JSON.stringify({txn:$('#monthlyTxn').value,monthKey:new Date(Date.now()+330*60*1000).toISOString().slice(0,7)})});$('#monthlyPayMessage').textContent=d.message;monthlyForm.reset();}catch(err){$('#monthlyPayMessage').textContent=err.message;}finally{button.disabled=false;}});
 $('#renewForm').addEventListener('submit', async e => {
   e.preventDefault(); const button = $('#renewButton'); button.disabled = true;
   try { const d = await api('/api/member/renew', { method: 'POST', body: JSON.stringify({ txn: $('#txn').value }) }); showMessage(d.message, true); $('#renewForm').reset(); await load(); }
