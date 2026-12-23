@@ -13,6 +13,10 @@ function cell(row, tag, text) { const e = document.createElement(tag); e.textCon
 function date(v) { return v ? new Date(v).toLocaleDateString('ta-IN') : '—'; }
 function statusLabel(s) { return ({pending:'நிலுவை',approved:'அங்கீகரிக்கப்பட்டது',rejected:'நிராகரிக்கப்பட்டது'})[s] || s; }
 let latestMembers = [];
+let dashboardRevision = '';
+let dashboardLoading = false;
+let dashboardReloadQueued = false;
+let dashboardSyncBusy = false;
 function printable(title, rows, filename) { const w=window.open('', '_blank'); if(!w){msg('Pop-up அனுமதியைத் திறந்து மீண்டும் முயற்சிக்கவும்.');return;} const safe=rows.map(([k,v])=>`<tr><th>${String(k).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}</th><td>${String(v??'—').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}</td></tr>`).join(''); w.document.write(`<!doctype html><html lang=ta><meta charset=utf-8><title>${title}</title><style>body{font-family:Arial,sans-serif;padding:32px;color:#172033}header{text-align:center;border-bottom:2px solid #183b64;padding-bottom:16px}header img{height:65px}h1{font-size:22px}table{width:100%;border-collapse:collapse;margin-top:24px}th,td{border:1px solid #bbb;padding:10px;text-align:left}th{width:35%;background:#f2f5f8}.actions{text-align:center;margin-top:24px}@media print{.actions{display:none}}</style><header><img src="${location.origin}/logo.jpg"><h1>தமிழ்நாடு NHM பணியாளர் கூட்டமைப்பு</h1><p>${title}</p></header><table>${safe}</table><div class=actions><button onclick=window.print()>Print / Save PDF</button></div></html>`); w.document.close(); }
 
 function printAdminMemberCard(member){
@@ -33,7 +37,12 @@ function exportCsv() {
 }
 function btn(parent, label, className, action) { const b = document.createElement('button'); b.className = 'btn ' + className; b.textContent = label; b.addEventListener('click', action); parent.appendChild(b); return b; }
 async function load() {
-  const data = await api('/api/admin/data'); latestMembers = data.members;
+  if (dashboardLoading) { dashboardReloadQueued = true; return; }
+  dashboardLoading = true;
+  try {
+  const data = await api('/api/admin/data');
+  dashboardRevision = data.revision || dashboardRevision;
+  latestMembers = data.members;
   $('#totalMembers').textContent = data.members.length;
   $('#activeMembers').textContent = data.members.filter(m => m.status === 'approved' && m.cardActive).length;
   $('#pendingMembers').textContent = data.members.filter(m => m.status === 'pending').length;
@@ -59,6 +68,11 @@ async function load() {
   if(!data.notices.length){const empty=document.createElement('div');empty.className='empty';empty.textContent='அறிவிப்புகள் இல்லை.';notices.appendChild(empty);}
   data.notices.forEach(n=>{const item=document.createElement('div');item.className='notice-item';const title=document.createElement('strong');title.textContent=n.title;item.appendChild(title);const body=document.createElement('p');body.textContent=n.body;body.style.whiteSpace='pre-wrap';item.appendChild(body);const small=document.createElement('small');small.className='muted';small.textContent=date(n.createdAt)+' ';item.appendChild(small);btn(item,'நீக்கு','danger',async()=>{if(!confirm('இந்த அறிவிப்பை நீக்கவா?'))return;try{await api(`/api/admin/notices/${n.id}`,{method:'DELETE'});msg('அறிவிப்பு நீக்கப்பட்டது.',true);await load();}catch(e){msg(e.message);}});notices.appendChild(item);});
   await loadGalleryAlbums();
+  updateDashboardSyncStatus('இப்போது புதுப்பிக்கப்பட்டது');
+  } finally {
+    dashboardLoading = false;
+    if (dashboardReloadQueued) { dashboardReloadQueued = false; queueMicrotask(() => load().catch(e => msg(e.message))); }
+  }
 }
 $('#exportMembers').addEventListener('click', exportCsv);
 const exportPaymentsButton=$('#exportPayments');
@@ -73,7 +87,30 @@ if(exportPaymentsButton) exportPaymentsButton.addEventListener('click', async()=
 });
 $('#noticeForm').addEventListener('submit',async e=>{e.preventDefault();const button=$('#noticeSubmit');button.disabled=true;try{await api('/api/admin/notices',{method:'POST',body:JSON.stringify({title:$('#noticeTitle').value,body:$('#noticeBody').value})});$('#noticeForm').reset();msg('அறிவிப்பு வெளியிடப்பட்டது.',true);await load();}catch(err){msg(err.message);}finally{button.disabled=false;}});
 $('#logout').addEventListener('click',async()=>{try{await api('/api/admin/logout',{method:'POST',body:'{}'});}catch{}sessionStorage.removeItem('tnnhmef_admin_csrf');location.replace('admin-login.html');});
+const liveStatus = $('#liveStatus');
+function updateDashboardSyncStatus(label) {
+  if (!liveStatus) return;
+  liveStatus.textContent = `● தானியங்கி புதுப்பிப்பு இயங்குகிறது · ${label}`;
+  liveStatus.title = 'புதிய தகவல்கள் பின்னணியில் தானாகச் சரிபார்க்கப்படும்.';
+}
+async function checkDashboardUpdates() {
+  if (document.visibilityState !== 'visible' || dashboardSyncBusy || dashboardLoading) return;
+  dashboardSyncBusy = true;
+  try {
+    const state = await api('/api/admin/revision');
+    if (state.revision && dashboardRevision && state.revision !== dashboardRevision) {
+      updateDashboardSyncStatus('புதிய தகவல் கிடைத்தது');
+      await load();
+    } else {
+      updateDashboardSyncStatus('Live');
+    }
+  } catch (e) {
+    if (e.message && !/Session/.test(e.message)) updateDashboardSyncStatus('இணைப்பு சரிபார்க்கப்படுகிறது');
+  } finally { dashboardSyncBusy = false; }
+}
 load().catch(e=>msg(e.message));
+setInterval(checkDashboardUpdates, 12000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkDashboardUpdates(); });
 
 const officerLevel=$('#officerLevel');const officerDistrictField=$('#officerDistrictField');if(officerLevel){officerLevel.addEventListener('change',()=>{officerDistrictField.style.display=officerLevel.value==='district'?'block':'none';});fetch('/api/districts').then(r=>r.json()).then(d=>d.districts.forEach(x=>$('#officerDistrict').add(new Option(x,x)))).catch(()=>{});$('#officerForm').addEventListener('submit',async e=>{e.preventDefault();const button=$('#officerSubmit');button.disabled=true;try{await api('/api/admin/office-bearers',{method:'POST',body:JSON.stringify({name:$('#officerName').value,position:$('#officerPosition').value,phone:$('#officerPhone').value,level:officerLevel.value,district:$('#officerDistrict').value})});$('#officerForm').reset();officerDistrictField.style.display='none';msg('நிர்வாகி விவரம் சேர்க்கப்பட்டது.',true);await load();}catch(err){msg(err.message);}finally{button.disabled=false;}});}
 

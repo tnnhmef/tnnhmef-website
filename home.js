@@ -50,4 +50,24 @@ async function loadOfficers(){
     if(districtNav)districtNav.hidden=true;
   }
 }
-loadNotices();loadOfficers();
+// Refresh public announcements and committee information in the background without reloading the page.
+let publicContentRevision='';
+let publicContentSyncBusy=false;
+async function checkPublicContentUpdates(){
+  if(document.visibilityState!=='visible'||publicContentSyncBusy)return;
+  publicContentSyncBusy=true;
+  try{
+    const response=await fetch('/api/public/revision',{cache:'no-store'});
+    if(!response.ok)return;
+    const data=await response.json();
+    if(!publicContentRevision)publicContentRevision=data.revision||'';
+    else if(data.revision&&data.revision!==publicContentRevision){
+      publicContentRevision=data.revision;
+      await Promise.all([loadNotices(),loadOfficers()]);
+    }
+  }catch{}
+  finally{publicContentSyncBusy=false;}
+}
+Promise.all([loadNotices(),loadOfficers()]).then(checkPublicContentUpdates);
+setInterval(checkPublicContentUpdates,15000);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkPublicContentUpdates();});

@@ -53,11 +53,13 @@ async function initializeStore() {
     }
   }
   store.members ||= []; store.renewals ||= []; store.notices ||= []; store.officeBearers ||= []; store.payments ||= []; store.galleryAlbums ||= []; store.auditLog ||= [];
+  store.updatedAt ||= new Date().toISOString();
   // Preserve legacy records while applying current fee rules to new transactions.
   store.members.forEach(m => { if (m.membershipPlan === 'registration_card' && Number(m.paidAmount) === 600) m.legacyFeeRecord = true; });
 }
 
 function persist() {
+  store.updatedAt = new Date().toISOString();
   const snapshot = JSON.stringify(store);
   persistQueue = persistQueue.then(async () => {
     if (usePostgres) await pool.query("INSERT INTO tnnhmef_app_state(state_key,state_value,updated_at) VALUES('store',$1::jsonb,NOW()) ON CONFLICT(state_key) DO UPDATE SET state_value=EXCLUDED.state_value, updated_at=NOW()", [snapshot]);
@@ -209,6 +211,7 @@ async function api(req, res, pathname) {
   if (req.method === 'GET' && pathname === '/api/health') return json(res, 200, { ok: true, app: 'TN NHMEF', database: usePostgres ? 'PostgreSQL' : 'local JSON fallback', time: new Date().toISOString() });
   if (req.method === 'GET' && pathname === '/api/notices') return json(res, 200, { ok: true, notices: uniqueNotices(store.notices).map(publicNotice) });
   if (req.method === 'GET' && pathname === '/api/office-bearers') return json(res, 200, { ok: true, officeBearers: [...store.officeBearers].sort((a,b) => (a.level === 'state' ? 0 : 1) - (b.level === 'state' ? 0 : 1)).map(publicOfficeBearer) });
+  if (req.method === 'GET' && pathname === '/api/public/revision') return json(res, 200, { ok:true, revision:store.updatedAt || '' });
   if (req.method === 'GET' && pathname === '/api/gallery') { const albums = store.galleryAlbums.filter(a => a.isPublic === true).sort((a,b) => String(b.eventDate || b.createdAt).localeCompare(String(a.eventDate || a.createdAt))); return json(res, 200, { ok:true, albums }); }
   if (req.method === 'GET' && pathname === '/api/districts') return json(res, 200, { ok: true, districts });
   const verifyMatch = pathname.match(/^\/api\/verify\/(TNHMEF\d+)$/i);
@@ -322,6 +325,10 @@ async function api(req, res, pathname) {
     const session = requireSession(req, res, 'admin'); if (!session) return;
     clearSession(res, session.token); return json(res, 200, { ok: true });
   }
+  if (req.method === 'GET' && pathname === '/api/member/revision') {
+    const session = requireSession(req, res, 'member'); if (!session) return;
+    return json(res, 200, { ok:true, revision:store.updatedAt || '' });
+  }
   if (req.method === 'GET' && pathname === '/api/member/me') {
     const session = requireSession(req, res, 'member'); if (!session) return;
     const member = store.members.find(m => m.id === session.userId);
@@ -336,7 +343,7 @@ async function api(req, res, pathname) {
     const monthlyPaymentPending = Number(member.paidAmount) === 100 && store.payments.some(p => p.memberId === member.id && p.monthKey === currentMonthKey && p.status === 'pending');
     const paymentHistory = store.payments.filter(p => p.memberId === member.id).sort((a,b) => b.createdAt.localeCompare(a.createdAt)).map(p => ({ amount:p.amount, transactionId:p.transactionId, status:p.status, type:p.type, monthKey:p.monthKey || null, createdAt:p.createdAt, approvedAt:p.approvedAt || null }));
     const renewalHistory = store.renewals.filter(r => r.memberId === member.id).sort((a,b) => b.createdAt.localeCompare(a.createdAt)).map(r => ({ amount:r.amount, transactionId:r.transactionId, status:r.status, createdAt:r.createdAt, approvedAt:r.approvedAt || null }));
-    return json(res, 200, { ok: true, member: safe, active: safe.cardActive, notices: uniqueNotices(store.notices).map(publicNotice), pendingRenewal, renewalEligible, renewalHistory, paymentHistory, monthlyAccessActive, monthlyPaymentPending, currentMonthKey });
+    return json(res, 200, { ok: true, revision:store.updatedAt || '', member: safe, active: safe.cardActive, notices: uniqueNotices(store.notices).map(publicNotice), pendingRenewal, renewalEligible, renewalHistory, paymentHistory, monthlyAccessActive, monthlyPaymentPending, currentMonthKey });
   }
   if (req.method === 'GET' && pathname === '/api/member/gallery') {
     const session = requireSession(req, res, 'member'); if (!session) return;
@@ -485,12 +492,16 @@ async function api(req, res, pathname) {
     await persist(); return json(res, 200, { ok:true, message:'Gallery Album நீக்கப்பட்டது.' });
   }
 
+  if (req.method === 'GET' && pathname === '/api/admin/revision') {
+    const session = requireSession(req, res, 'admin'); if (!session) return;
+    return json(res, 200, { ok:true, revision:store.updatedAt || '' });
+  }
   if (req.method === 'GET' && pathname === '/api/admin/data') {
     const session = requireSession(req, res, 'admin'); if (!session) return;
     const members = [...store.members].sort((a,b) => b.createdAt.localeCompare(a.createdAt)).map(m => ({ ...safeMember(m), photoData: m.photoData || null, transactionId: m.transactionId, notes: m.notes, isTest: m.isTest === true }));
     const renewals = store.renewals.map(r => ({ ...r, member: (() => { const m = store.members.find(x => x.id === r.memberId); return m ? { id:m.id, name:m.name, phone:m.phone, memberNumber:m.memberNumber, district:m.district } : null; })() }));
     const payments = store.payments.map(p => ({ ...p, member: (() => { const m = store.members.find(x => x.id === p.memberId); return m ? { id:m.id, name:m.name, phone:m.phone, memberNumber:m.memberNumber, district:m.district } : null; })() }));
-    return json(res, 200, { ok: true, members, renewals, payments, pendingAmount: payments.filter(p => p.status === 'pending').reduce((sum,p) => sum + Number(p.amount || 0),0) + store.renewals.filter(r => r.status === 'pending').reduce((sum,r) => sum + Number(r.amount || 0),0), notices: uniqueNotices(store.notices).map(publicNotice), officeBearers: [...store.officeBearers].map(publicOfficeBearer) });
+    return json(res, 200, { ok: true, revision:store.updatedAt || '', members, renewals, payments, pendingAmount: payments.filter(p => p.status === 'pending').reduce((sum,p) => sum + Number(p.amount || 0),0) + store.renewals.filter(r => r.status === 'pending').reduce((sum,r) => sum + Number(r.amount || 0),0), notices: uniqueNotices(store.notices).map(publicNotice), officeBearers: [...store.officeBearers].map(publicOfficeBearer) });
   }
   const approveMatch = pathname.match(/^\/api\/admin\/members\/([a-f0-9-]+)\/(approve|reject)$/i);
   if (req.method === 'POST' && approveMatch) {

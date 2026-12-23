@@ -300,3 +300,10 @@ tbody tr:last-child td{border-bottom:0}tbody tr:hover{background:#fafbfc}
 
 /* Member identity card photo and QR presentation */
 .admin-member-photo{width:42px;height:48px;object-fit:cover;border-radius:5px;display:block;margin-bottom:5px;border:1px solid #d6dce3}.professional-id-card{position:relative;max-width:520px;min-height:245px;padding:16px;border:1px solid #c3a35b;border-radius:12px;background:linear-gradient(135deg,#fff,#f3efe3);color:#17324f;box-shadow:0 5px 18px rgba(15,35,55,.08)}.id-card-body{display:flex;gap:14px;align-items:center;margin-top:12px}.id-card-photo{width:86px;height:104px;object-fit:cover;border:1px solid #c3a35b;border-radius:5px;background:#fff}.id-card-details{flex:1;padding-right:100px}.id-card-details>div:not(.card-name){margin-top:7px}.id-card-details small{display:block;color:#657286}.id-card-details strong{font-size:14px}.id-card-qr-wrap{position:absolute;right:16px;top:92px;text-align:center;font-size:10px}.id-card-qr{width:82px;height:82px;object-fit:contain;background:#fff}.id-card-signatures{display:flex;justify-content:space-between;margin-top:16px;gap:18px}.id-card-signatures>div{width:42%;border-top:1px solid #8793a1;text-align:center;padding-top:4px;font-size:11px}
+
+
+/* Smart automatic sync and compact Public Gallery option */
+.live-sync{display:inline-flex;align-items:center;gap:6px;margin-top:7px;color:#24734a;font-size:11px;font-weight:700;letter-spacing:.1px}
+.gallery-public-option{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:10px;min-height:42px;padding:9px 12px;border:1px solid #dce3e8;border-radius:7px;background:#f8fafb;color:var(--navy);font-size:13px;font-weight:700;cursor:pointer}
+.gallery-public-option input[type=checkbox]{appearance:auto;-webkit-appearance:checkbox;width:18px;height:18px;min-height:18px;flex:0 0 18px;margin:0;padding:0;accent-color:var(--navy);cursor:pointer}
+.gallery-public-option span{display:block;line-height:1.35}

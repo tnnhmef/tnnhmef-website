@@ -5,6 +5,10 @@ const $ = s => document.querySelector(s);
 let directory = [];
 let currentMember = null;
 let currentPayments = [];
+let memberRevision = '';
+let memberLoading = false;
+let memberReloadQueued = false;
+let memberSyncBusy = false;
 
 function showMessage(text, good = false) {
   const el = $('#message');
@@ -133,10 +137,15 @@ async function saveDirectoryVisibility() {
   } finally { input.disabled = false; }
 }
 async function load() {
+  if (memberLoading) { memberReloadQueued = true; return; }
+  memberLoading = true;
+  try {
   const data = await api('/api/member/me');
+  memberRevision = data.revision || memberRevision;
   const member = data.member; currentMember = member; currentPayments = data.paymentHistory || [];
   const monthlyPanel = $('#monthlyPaymentPanel'); if (monthlyPanel) monthlyPanel.style.display = (Number(member.paidAmount) === 100 && member.status === 'approved' && !data.monthlyAccessActive) ? 'block' : 'none';
   if(data.monthlyPaymentPending && $('#monthlyPayMessage')) { $('#monthlyPayMessage').textContent='இந்த மாதக் கட்டணம் நிர்வாகி சரிபார்ப்பில் உள்ளது. மீண்டும் சமர்ப்பிக்க வேண்டாம்.'; $('#monthlyPayButton').disabled=true; }
+  else if ($('#monthlyPayButton')) { $('#monthlyPayButton').disabled=false; if ($('#monthlyPayMessage')) $('#monthlyPayMessage').textContent=''; }
   ['cardPanel','renewalPanel','directoryPanel'].forEach(id=>{const el=document.getElementById(id);if(el && Number(member.paidAmount)===100) el.style.display='none';});
   const profilePanel = $('#profile')?.closest('.workspace-card'); if(profilePanel && Number(member.paidAmount)===100 && !data.monthlyAccessActive) profilePanel.style.display='none';
   const status = $('#statusBox'); status.className = 'status';
@@ -174,6 +183,11 @@ async function load() {
   else { const rows = $('#directoryRows'); rows.replaceChildren(); const tr = rows.insertRow(); const td = tr.insertCell(); td.colSpan = 3; td.textContent = 'செயலில் உள்ள 4 மாத அட்டை கொண்ட உறுப்பினர்கள் மட்டுமே இந்தப் பட்டியலைப் பார்க்க முடியும்.'; }
   renderHistory(member, data.renewalHistory || []);
   await loadMemberGallery();
+  updateMemberSyncStatus('இப்போது புதுப்பிக்கப்பட்டது');
+  } finally {
+    memberLoading = false;
+    if (memberReloadQueued) { memberReloadQueued = false; queueMicrotask(() => load().catch(e => showMessage(e.message))); }
+  }
 }
 $('#search').addEventListener('input', renderDirectory);
 $('#districtFilter').addEventListener('change', renderDirectory);
@@ -187,4 +201,25 @@ $('#logout').addEventListener('click', async () => {
   try { await api('/api/member/logout', { method: 'POST', body: '{}' }); } catch {}
   sessionStorage.removeItem('tnnhmef_member_csrf'); location.replace('member-login.html');
 });
+const memberLiveStatus = document.querySelector('#memberLiveStatus');
+function updateMemberSyncStatus(label) {
+  if (!memberLiveStatus) return;
+  memberLiveStatus.textContent = `● தானியங்கி புதுப்பிப்பு இயங்குகிறது · ${label}`;
+  memberLiveStatus.title = 'நிர்வாக ஒப்புதல் மற்றும் புதிய தகவல்கள் தானாகச் சரிபார்க்கப்படும்.';
+}
+async function checkMemberUpdates() {
+  if (document.visibilityState !== 'visible' || memberSyncBusy || memberLoading) return;
+  memberSyncBusy = true;
+  try {
+    const state = await api('/api/member/revision');
+    if (state.revision && memberRevision && state.revision !== memberRevision) {
+      updateMemberSyncStatus('புதிய தகவல் கிடைத்தது');
+      await load();
+    } else updateMemberSyncStatus('Live');
+  } catch (e) {
+    if (e.message && !/Session/.test(e.message)) updateMemberSyncStatus('இணைப்பு சரிபார்க்கப்படுகிறது');
+  } finally { memberSyncBusy = false; }
+}
 load().catch(e => showMessage(e.message));
+setInterval(checkMemberUpdates, 12000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkMemberUpdates(); });
