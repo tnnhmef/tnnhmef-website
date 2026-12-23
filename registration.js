@@ -9,7 +9,7 @@ const api = async (url, options = {}) => {
 let selectedPlan = '';
 const planDetails = {
   registration: { amount: 100, label: 'பதிவு மட்டும்', card: false },
-  registration_card: { amount: 500, label: 'பதிவு + 4 மாத உறுப்பினர் அட்டை', card: true }
+  registration_card: { amount: 600, label: 'பதிவு + 4 மாத உறுப்பினர் அட்டை', card: true }
 };
 function setStep(active) {
   ['step1','step2','step3'].forEach((id,i) => $('#'+id).classList.toggle('active', i === active-1));
