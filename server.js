@@ -149,6 +149,16 @@ function addCalendarMonths(dateInput, months) {
   return d;
 }
 function validPhone(phone) { return /^[6-9]\d{9}$/.test(phone); }
+function generateMemberNumber() {
+  const highest = store.members.reduce((max, member) => {
+    const match = String(member.memberNumber || '').match(/^TNHMEF(\d+)$/);
+    return match ? Math.max(max, Number(match[1])) : max;
+  }, 0);
+  return 'TNHMEF' + String(highest + 1).padStart(4, '0');
+}
+function normalizeIdentity(value) {
+  return String(value || '').normalize('NFKC').toLocaleLowerCase('ta-IN').replace(/\s+/g, ' ').trim();
+}
 function publicNotice(n) { return { id: n.id, title: n.title, body: n.body, createdAt: n.createdAt }; }
 function publicOfficeBearer(o) { return { id: o.id, name: o.name, position: o.position, district: o.district || '', level: o.level || 'state', phone: o.phone || '' }; }
 function uniqueNotices(items) {
@@ -247,19 +257,29 @@ async function api(req, res, pathname) {
     const b = await readBody(req);
     const name = clean(b.name, 100), phone = clean(b.phone, 10), district = clean(b.district, 60), workplace = clean(b.workplace, 150);
     const role = clean(b.role, 100), email = clean(b.email, 120), fatherName = clean(b.fatherName, 100), dateOfBirth = clean(b.dateOfBirth, 20), gender = clean(b.gender, 20), address = clean(b.address, 300), txn = clean(b.txn, 100), notes = clean(b.notes, 600), password = String(b.password || '');
-    const plans = { registration: 100, registration_card: 500 };
+    const plans = { registration: 100, registration_card: 600 };
     const membershipPlan = clean(b.membershipPlan, 40);
     const paidAmount = plans[membershipPlan];
     const whatsappConsent = b.whatsappConsent === 'yes';
     const directoryVisible = b.directoryConsent === 'yes';
     if (!name || !validPhone(phone) || !districts.includes(district) || !workplace || !paidAmount || password.length < 8 || password.length > 128) return fail(res, 400, 'அனைத்து கட்டாய விவரங்களையும் சரியாக நிரப்பவும். கடவுச்சொல் குறைந்தது 8 எழுத்துகள் இருக்க வேண்டும்.');
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail(res, 400, 'மின்னஞ்சல் முகவரி சரியானதாக இல்லை.');
-    if (store.members.some(m => m.phone === phone)) return fail(res, 409, 'இந்த மொபைல் எண் ஏற்கனவே பதிவு செய்யப்பட்டுள்ளது. Member Login செய்யவும்.');
+    const normalizedName = normalizeIdentity(name);
+    const normalizedFatherName = normalizeIdentity(fatherName);
+    const duplicateMember = store.members.find(m =>
+      m.phone === phone ||
+      (dateOfBirth && m.dateOfBirth === dateOfBirth &&
+        normalizeIdentity(m.name) === normalizedName &&
+        normalizedFatherName && normalizeIdentity(m.fatherName) === normalizedFatherName)
+    );
+    if (duplicateMember) return fail(res, 409, duplicateMember.memberNumber
+      ? `இந்த விவரங்களுக்கு ஏற்கனவே உறுப்பினர் பதிவு உள்ளது. உங்கள் Member ID: ${duplicateMember.memberNumber}. புதிய பதிவு செய்யாமல் Member Login / Renewal பயன்படுத்தவும்.`
+      : 'இந்த விவரங்களுக்கு ஏற்கனவே விண்ணப்பம் உள்ளது. புதிய பதிவு செய்யாமல் Member Login செய்து அதன் நிலையைப் பார்க்கவும்.');
     if (txn && (store.members.some(m => m.transactionId === txn) || store.renewals.some(r => r.transactionId === txn))) return fail(res, 409, 'இந்த Transaction ID ஏற்கனவே பயன்படுத்தப்பட்டுள்ளது. சரியான Transaction ID-ஐ உள்ளிடவும்.');
     const pass = await hashPassword(password);
     const member = { id: crypto.randomUUID(), memberNumber: null, name, fatherName, dateOfBirth, gender, address, phone, district, workplace, role, email, membershipPlan, paidAmount, transactionId: txn, whatsappConsent, directoryVisible, notes, passwordSalt: pass.salt, passwordHash: pass.hash, status: 'pending', createdAt: new Date().toISOString(), approvedAt: null, cardIssuedAt: null, cardExpiresAt: null, whatsappReceiptStatus: 'not_sent', whatsappReceiptSentAt: null };
     store.members.push(member); await persist();
-    return json(res, 201, { ok: true, message: 'உங்கள் விண்ணப்பம் பெறப்பட்டது. பதிவு செய்த மொபைல் எண் மற்றும் கடவுச்சொல் மூலம் Member Login செய்யலாம். ₹500 விண்ணப்பத்திற்கு நிர்வாக ஒப்புதல் பெற்ற பிறகே Member ID மற்றும் அட்டை வழங்கப்படும்.', reference: 'TNH-' + member.id.slice(0, 8).toUpperCase() });
+    return json(res, 201, { ok: true, message: 'உங்கள் விண்ணப்பம் பெறப்பட்டது. பதிவு செய்த மொபைல் எண் மற்றும் கடவுச்சொல் மூலம் Member Login செய்யலாம். ₹600 விண்ணப்பத்திற்கு நிர்வாக ஒப்புதல் பெற்ற பிறகே Member ID மற்றும் அட்டை வழங்கப்படும்.', reference: 'TNH-' + member.id.slice(0, 8).toUpperCase() });
   }
 
   if (req.method === 'POST' && pathname === '/api/member/login') {
@@ -369,7 +389,7 @@ async function api(req, res, pathname) {
     if (activeExpiry > Date.now() + 30 * 24 * 60 * 60 * 1000) return fail(res, 409, `உங்கள் அட்டை ${new Date(activeExpiry).toLocaleDateString('ta-IN')} வரை செல்லுபடியாக உள்ளது. முடிவதற்கு 30 நாட்கள் முன்பே Renewal செய்யலாம்.`);
     if (store.members.some(m => m.transactionId === txn) || store.renewals.some(r => r.transactionId === txn)) return fail(res, 409, 'இந்த Transaction ID ஏற்கனவே பயன்படுத்தப்பட்டுள்ளது.');
     if (store.renewals.some(r => r.memberId === member.id && r.status === 'pending')) return fail(res, 409, 'ஏற்கனவே ஒரு Renewal கோரிக்கை நிலுவையில் உள்ளது.');
-    const renewal = { id: crypto.randomUUID(), memberId: member.id, transactionId: txn, amount: 500, status: 'pending', createdAt: new Date().toISOString() };
+    const renewal = { id: crypto.randomUUID(), memberId: member.id, transactionId: txn, amount: 600, status: 'pending', createdAt: new Date().toISOString() };
     store.renewals.push(renewal); await persist();
     return json(res, 201, { ok: true, message: 'Renewal கோரிக்கை நிர்வாகி சரிபார்ப்பிற்காக அனுப்பப்பட்டது.' });
   }
@@ -387,12 +407,12 @@ async function api(req, res, pathname) {
     if (approveMatch[2] === 'reject') { if (member.status !== 'pending') return fail(res, 409, 'இந்த விண்ணப்பம் ஏற்கனவே பரிசீலிக்கப்பட்டுள்ளது.'); member.status = 'rejected'; await persist(); return json(res, 200, { ok:true, message:'விண்ணப்பம் நிராகரிக்கப்பட்டது.' }); }
     if (member.status !== 'pending') return fail(res, 409, 'இந்த விண்ணப்பம் ஏற்கனவே பரிசீலிக்கப்பட்டுள்ளது.');
     member.status = 'approved'; member.approvedAt = new Date().toISOString();
-    if (member.paidAmount === 500 && !member.memberNumber) member.memberNumber = 'TNH-' + String(store.members.filter(m => m.memberNumber).length + 1).padStart(6, '0');
-    if (member.paidAmount === 500) { member.cardIssuedAt = member.approvedAt; member.cardExpiresAt = addCalendarMonths(new Date(member.approvedAt), 4).toISOString(); }
+    if (member.paidAmount === 600 && !member.memberNumber) member.memberNumber = generateMemberNumber();
+    if (member.paidAmount === 600) { member.cardIssuedAt = member.approvedAt; member.cardExpiresAt = addCalendarMonths(new Date(member.approvedAt), 4).toISOString(); }
     await persist();
     const receipt = await sendWhatsAppReceipt(member, { type: 'புதிய உறுப்பினர் கட்டணம்', amount: member.paidAmount, transactionId: member.transactionId, cardExpiresAt: member.cardExpiresAt });
     await saveWhatsAppReceiptStatus(member, receipt);
-    return json(res, 200, { ok:true, message: member.paidAmount === 500 ? 'உறுப்பினர் அங்கீகரிக்கப்பட்டு Member ID மற்றும் 4 மாத அட்டை வழங்கப்பட்டது.' : 'உறுப்பினர் பதிவு அங்கீகரிக்கப்பட்டது. அட்டை பெற ₹500 நலநிதி செலுத்தி Renewal கோரவும்.', whatsapp: receipt });
+    return json(res, 200, { ok:true, message: member.paidAmount === 600 ? 'உறுப்பினர் அங்கீகரிக்கப்பட்டு Member ID மற்றும் 4 மாத அட்டை வழங்கப்பட்டது.' : 'உறுப்பினர் பதிவு அங்கீகரிக்கப்பட்டது. அட்டை பெற ₹600 நலநிதி செலுத்தி Renewal கோரவும்.', whatsapp: receipt });
   }
   const memberReceiptRetry = pathname.match(/^\/api\/admin\/members\/([a-f0-9-]+)\/whatsapp-receipt$/i);
   if (req.method === 'POST' && memberReceiptRetry) {
@@ -417,7 +437,7 @@ async function api(req, res, pathname) {
       const start = oldExpiry > now ? oldExpiry : now;
       member.cardIssuedAt = member.cardIssuedAt || now.toISOString();
       member.cardExpiresAt = addCalendarMonths(start, 4).toISOString();
-      if (!member.memberNumber) member.memberNumber = 'TNH-' + String(store.members.filter(m => m.memberNumber).length + 1).padStart(6, '0');
+      if (!member.memberNumber) member.memberNumber = generateMemberNumber();
       member.welfareFundApprovedAt = now.toISOString();
       renewal.status = 'approved'; renewal.approvedAt = now.toISOString();
     }
@@ -428,7 +448,7 @@ async function api(req, res, pathname) {
       renewal.whatsappReceiptSentAt = receipt.sent ? new Date().toISOString() : null;
       renewal.whatsappMessageId = receipt.sent ? receipt.messageId : null;
       await persist();
-      return json(res, 200, { ok:true, message: member.memberNumber ? '4 மாத உறுப்பினர் அட்டை Renewal செய்யப்பட்டது.' : '₹500 நலநிதி ஒப்புதல் பெற்றது. Member ID மற்றும் 4 மாத அட்டை வழங்கப்பட்டது.', whatsapp: receipt });
+      return json(res, 200, { ok:true, message: member.memberNumber ? '4 மாத உறுப்பினர் அட்டை Renewal செய்யப்பட்டது.' : '₹600 நலநிதி ஒப்புதல் பெற்றது. Member ID மற்றும் 4 மாத அட்டை வழங்கப்பட்டது.', whatsapp: receipt });
     }
     return json(res, 200, { ok:true, message: 'Renewal கோரிக்கை நிராகரிக்கப்பட்டது.' });
   }

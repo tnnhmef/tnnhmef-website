@@ -1,60 +1,15 @@
-TN NHMEF – முழுமையாக மறுஉருவாக்கப்பட்ட இணையதளம்
-================================================
+TN NHMEF – Membership ₹600 update bundle
 
-இந்த பதிப்பில் பழைய பக்க வடிவமைப்பு முழுவதும் மாற்றப்பட்டுள்ளது. Desktop, Tablet, Mobile ஆகிய மூன்றுக்கும் ஏற்ற ஒரே Responsive Website அமைப்பு பயன்படுத்தப்பட்டுள்ளது.
+இந்த ZIP-ல் மாற்றியமைக்கப்பட்ட replacement files:
+1. server.js – ₹600 approval, global sequential TNHMEF member number, 4-month card, renewal மற்றும் duplicate registration checks.
+2. registration.js – ₹600 card plan amount.
+3. admin-dashboard.js – ₹600 renewal approval confirmation.
+4. admin-dashboard.html – dashboard-ல் ₹600 விளக்கம்.
 
-1. Windows கணினியில் தொடங்குவது
---------------------------------
-1) ZIP கோப்பை Extract செய்யவும்.
-2) Node.js 18 அல்லது அதற்கு மேற்பட்ட பதிப்பை நிறுவவும்.
-3) setup-admin.bat-ஐ இருமுறை கிளிக் செய்து நிர்வாகி Username மற்றும் Password உருவாக்கவும்.
-4) start.bat-ஐ இருமுறை கிளிக் செய்யவும்.
-5) Browser-ல் http://localhost:3000 திறக்கவும்.
-
-2. Website பகுதிகள்
--------------------
-- முகப்பு: Admin Login மற்றும் Member Login ஆகிய இரண்டு தேர்வுகள் மட்டும்.
-- உறுப்பினர் பதிவு: முதலில் கட்டணத் தேர்வு, பின்னர் UPI/வங்கி விவரம், அதன் பிறகு விண்ணப்பம்.
-- உறுப்பினர் Login: பதிவு செய்த மொபைல் எண் + கடவுச்சொல்; புதிய உறுப்பினர் பதிவு இணைப்பு இதே பக்கத்தில் இருக்கும்.
-- Member Portal: உறுப்பினர் விவரம், 4 மாத டிஜிட்டல் அட்டை, Renewal, உறுப்பினர் பட்டியல், அறிவிப்புகள், கட்டண வரலாறு.
-- Admin Login / Dashboard: விண்ணப்ப ஒப்புதல், Renewal சரிபார்ப்பு, அறிவிப்புகள், நிர்வாகிகள்.
-- விதிமுறைகள் மற்றும் தனியுரிமைக் கொள்கை.
-
-3. கட்டண நடைமுறை
------------------
-- பதிவு மட்டும்: ₹100
-- ₹500 நலநிதி: Admin ஒப்புதல் பெற்ற பிறகு Member ID + 4 மாத அட்டை
-- 4 மாத அட்டை Renewal: ₹500
-
-₹100 மட்டும் செலுத்தியவருக்கு Member ID / அட்டை வழங்கப்படாது; அவர்கள் மொபைல் + கடவுச்சொல் மூலம் Login செய்து தங்கள் விவரங்களைப் பார்க்கலாம். ₹500 செலுத்திய விண்ணப்பத்தை நிர்வாகி சரிபார்த்து Approve செய்த பிறகே Member ID உருவாக்கப்பட்டு 4 மாத அட்டை வழங்கப்படும். UPI QR மூலம் பணம் தானாக உறுதிப்படுத்தப்படாது.
-
-4. WhatsApp ரசீது
------------------
-WhatsApp தானியங்கி செய்திக்கு Meta WhatsApp Business Cloud API கணக்கு, Access Token, Phone Number ID மற்றும் Approved Template தேவை. தற்போது அட்டை Member Portal-ல் Print / Save PDF செய்யலாம்; PDF கோப்பை WhatsApp-ல் தானாக இணைத்து அனுப்பும் வசதி தனியாக API Media integration மற்றும் Meta அமைப்புகள் தேவை. .env.example கோப்பை .env என நகலெடுத்து உண்மையான விவரங்களை பாதுகாப்பாக அமைக்கவும். Token-ஐ யாருடனும் பகிர வேண்டாம்.
-
-5. தரவு மற்றும் வெளியீடு
------------------------
-DATABASE_URL அமைக்கப்பட்டால் உறுப்பினர் தரவு PostgreSQL-ல் சேமிக்கப்படும்; இல்லையெனில் data/store.json-ல் சேமிக்கப்படும். Render வெளியீட்டில் PostgreSQL பயன்படுத்தவும்.
-
-6. பாதுகாப்பு
--------------
-- data கோப்புகள் நேரடியாக இணையத்தில் திறக்க முடியாது.
-- கடவுச்சொற்கள் hash வடிவில் சேமிக்கப்படும்.
-- Login session மற்றும் CSRF token பயன்படுத்தப்படுகின்றன.
-- பொதுப் பயன்பாட்டிற்கு வெளியிடும்போது HTTPS கட்டாயம்.
-
-7. முக்கிய கோப்புகள்
--------------------
-- server.js – இணைய சேவையகம் மற்றும் API
-- index.html – முகப்பு
-- member-registration.html – உறுப்பினர் பதிவு
-- member-login.html – உறுப்பினர் Login
-- member-portal.html – உறுப்பினர் சேவை மையம்
-- admin-login.html / admin-dashboard.html – நிர்வாகம்
-- assets/site.css – முழு Responsive வடிவமைப்பு
-
-முதல் முறையாக வெளியிடுவதற்கு முன் வங்கி கணக்கு, UPI ID, நிர்வாகிகள் விவரம் மற்றும் கட்டண விதிமுறைகள் அனைத்தையும் கூட்டமைப்பு நிர்வாகம் சரிபார்க்க வேண்டும்.
-
-
-ADMIN FORGOT USER ID / PASSWORD (GMAIL OTP)
-Render Environment-ல் ADMIN_RECOVERY_EMAIL மற்றும் RESEND_API_KEY அமைக்கவும். RESEND_FROM_EMAIL விருப்பமானது; இயல்புநிலை TN NHMEF Admin Recovery <admin@mail.tnnhmef.org>. Resend HTTPS API மூலம் OTP அனுப்பப்படும்; SMTP அல்லது Gmail App Password தேவையில்லை. OTP 10 நிமிடங்கள் மட்டுமே செல்லுபடியாகும். Password reset செய்தால் புதிய admin credentials PostgreSQL store-ல் பாதுகாப்பாக hash செய்து சேமிக்கப்படும்.
+முக்கியம்:
+- இது முழு website ZIP அல்ல; மாற்ற வேண்டிய கோப்புகள் மட்டும் உள்ள bundle.
+- GitHub-ல் உள்ள அதே பெயருடைய கோப்புகளை மட்டும் மாற்றவும்.
+- server.js-ஐ project root-ல் வைக்கவும்.
+- registration.js மற்றும் admin-dashboard.js / admin-dashboard.html ஆகியவற்றை உங்கள் தற்போதைய repository-யில் அவை இருக்கும் public folder இடத்தில் வைக்கவும்.
+- .env, database URL, Resend keys அல்லது பிற ரகசிய அமைப்புகளை இந்த ZIP-ல் சேர்க்கவில்லை.
+- Deploy செய்வதற்கு முன் தற்போதைய repository-யின் backup வைத்துக்கொள்ளவும்.
