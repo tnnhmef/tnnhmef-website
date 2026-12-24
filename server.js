@@ -163,11 +163,19 @@ function generateMemberNumber() {
 function normalizeIdentity(value) {
   return String(value || '').normalize('NFKC').toLocaleLowerCase('ta-IN').replace(/\s+/g, ' ').trim();
 }
-function publicNotice(n) { return { id: n.id, title: n.title, body: n.body, createdAt: n.createdAt }; }
+function publicNotice(n) { return { id: n.id, title: n.title, body: n.body, createdAt: n.createdAt, updatedAt: n.updatedAt || null, archived: n.archived === true, archivedAt: n.archivedAt || null }; }
+function archiveExpiredNotices() {
+  const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000; let changed = false;
+  for (const notice of store.notices) {
+    const created = new Date(notice.createdAt || 0).getTime();
+    if (notice.archived !== true && Number.isFinite(created) && created > 0 && created <= cutoff) { notice.archived = true; notice.archivedAt = new Date().toISOString(); changed = true; }
+  }
+  return changed;
+}
 function publicOfficeBearer(o) { return { id: o.id, name: o.name, position: o.position, district: o.district || '', level: o.level || 'state', phone: o.phone || '' }; }
-function uniqueNotices(items) {
+function uniqueNotices(items, includeArchived = false) {
   const seen = new Set();
-  return [...items].sort((a,b) => b.createdAt.localeCompare(a.createdAt)).filter(n => {
+  return [...items].filter(n => includeArchived || n.archived !== true).sort((a,b) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''))).filter(n => {
     const key = `${String(n.title || '').normalize('NFKC').toLocaleLowerCase('ta-IN').replace(/\s+/g,' ').trim()}\n${String(n.body || '').normalize('NFKC').toLocaleLowerCase('ta-IN').replace(/\s+/g,' ').trim()}`;
     if (seen.has(key)) return false; seen.add(key); return true;
   });
@@ -208,6 +216,7 @@ async function sendAdminRecoveryCode(to, code, action) {
 function getCurrentAdmin() { return getAdminCredentials(); }
 
 async function api(req, res, pathname) {
+  if (archiveExpiredNotices()) await persist();
   if (req.method === 'GET' && pathname === '/api/health') return json(res, 200, { ok: true, app: 'TN NHMEF', database: usePostgres ? 'PostgreSQL' : 'local JSON fallback', time: new Date().toISOString() });
   if (req.method === 'GET' && pathname === '/api/notices') return json(res, 200, { ok: true, notices: uniqueNotices(store.notices).map(publicNotice) });
   if (req.method === 'GET' && pathname === '/api/office-bearers') return json(res, 200, { ok: true, officeBearers: [...store.officeBearers].sort((a,b) => (a.level === 'state' ? 0 : 1) - (b.level === 'state' ? 0 : 1)).map(publicOfficeBearer) });
@@ -501,7 +510,7 @@ async function api(req, res, pathname) {
     const members = [...store.members].sort((a,b) => b.createdAt.localeCompare(a.createdAt)).map(m => ({ ...safeMember(m), photoData: m.photoData || null, transactionId: m.transactionId, notes: m.notes, isTest: m.isTest === true }));
     const renewals = store.renewals.map(r => ({ ...r, member: (() => { const m = store.members.find(x => x.id === r.memberId); return m ? { id:m.id, name:m.name, phone:m.phone, memberNumber:m.memberNumber, district:m.district } : null; })() }));
     const payments = store.payments.map(p => ({ ...p, member: (() => { const m = store.members.find(x => x.id === p.memberId); return m ? { id:m.id, name:m.name, phone:m.phone, memberNumber:m.memberNumber, district:m.district } : null; })() }));
-    return json(res, 200, { ok: true, revision:store.updatedAt || '', members, renewals, payments, pendingAmount: payments.filter(p => p.status === 'pending').reduce((sum,p) => sum + Number(p.amount || 0),0) + store.renewals.filter(r => r.status === 'pending').reduce((sum,r) => sum + Number(r.amount || 0),0), notices: uniqueNotices(store.notices).map(publicNotice), officeBearers: [...store.officeBearers].map(publicOfficeBearer) });
+    return json(res, 200, { ok: true, revision:store.updatedAt || '', members, renewals, payments, pendingAmount: payments.filter(p => p.status === 'pending').reduce((sum,p) => sum + Number(p.amount || 0),0) + store.renewals.filter(r => r.status === 'pending').reduce((sum,r) => sum + Number(r.amount || 0),0), notices: uniqueNotices(store.notices, true).map(publicNotice), officeBearers: [...store.officeBearers].map(publicOfficeBearer) });
   }
   const approveMatch = pathname.match(/^\/api\/admin\/members\/([a-f0-9-]+)\/(approve|reject)$/i);
   if (req.method === 'POST' && approveMatch) {
@@ -510,12 +519,12 @@ async function api(req, res, pathname) {
     if (approveMatch[2] === 'reject') { if (member.status !== 'pending') return fail(res, 409, 'இந்த விண்ணப்பம் ஏற்கனவே பரிசீலிக்கப்பட்டுள்ளது.'); member.status = 'rejected'; await persist(); return json(res, 200, { ok:true, message:'விண்ணப்பம் நிராகரிக்கப்பட்டது.' }); }
     if (member.status !== 'pending') return fail(res, 409, 'இந்த விண்ணப்பம் ஏற்கனவே பரிசீலிக்கப்பட்டுள்ளது.');
     member.status = 'approved'; member.approvedAt = new Date().toISOString();
-    if (Number(member.paidAmount) === 500 && !member.memberNumber) member.memberNumber = generateMemberNumber();
-    if (Number(member.paidAmount) === 500) { member.cardIssuedAt = member.approvedAt; member.cardExpiresAt = addCalendarMonths(new Date(member.approvedAt), 4).toISOString(); }
+    if (member.paidAmount === 500 && !member.memberNumber) member.memberNumber = generateMemberNumber();
+    if (member.paidAmount === 500) { member.cardIssuedAt = member.approvedAt; member.cardExpiresAt = addCalendarMonths(new Date(member.approvedAt), 4).toISOString(); }
     const initialPayment = store.payments.find(p => p.memberId === member.id && p.status === 'pending');
     if (initialPayment) { initialPayment.status = 'approved'; initialPayment.approvedAt = member.approvedAt; }
     await persist();
-    return json(res, 200, { ok:true, message: Number(member.paidAmount) === 500 ? 'உறுப்பினர் அங்கீகரிக்கப்பட்டு Member ID மற்றும் 4 மாத அட்டை வழங்கப்பட்டது.' : '₹100 மாதாந்திர உறுப்பினர் பதிவு அங்கீகரிக்கப்பட்டது.' });
+    return json(res, 200, { ok:true, message: member.paidAmount === 500 ? 'உறுப்பினர் அங்கீகரிக்கப்பட்டு Member ID மற்றும் 4 மாத அட்டை வழங்கப்பட்டது.' : '₹100 மாதாந்திர உறுப்பினர் பதிவு அங்கீகரிக்கப்பட்டது.' });
   }
 
   const renewalMatch = pathname.match(/^\/api\/admin\/renewals\/([a-f0-9-]+)\/(approve|reject)$/i);
@@ -524,7 +533,6 @@ async function api(req, res, pathname) {
     const renewal = store.renewals.find(r => r.id === renewalMatch[1]); if (!renewal) return fail(res, 404, 'Renewal கோரிக்கை கிடைக்கவில்லை.');
     if (renewal.status !== 'pending') return fail(res, 409, 'இந்த Renewal ஏற்கனவே பரிசீலிக்கப்பட்டுள்ளது.');
     const member = store.members.find(m => m.id === renewal.memberId); if (!member) return fail(res, 404, 'உறுப்பினர் கிடைக்கவில்லை.');
-    const isUpgradeToFullMembership = !member.memberNumber;
     if (renewalMatch[2] === 'reject') renewal.status = 'rejected';
     else {
       const now = new Date(); const oldExpiry = member.cardExpiresAt ? new Date(member.cardExpiresAt) : now;
@@ -540,7 +548,7 @@ async function api(req, res, pathname) {
       const linkedPayment = store.payments.find(p => p.memberId === member.id && p.transactionId === renewal.transactionId);
       if (linkedPayment) { linkedPayment.status = 'approved'; linkedPayment.approvedAt = new Date().toISOString(); }
       await persist();
-      return json(res, 200, { ok:true, message: isUpgradeToFullMembership ? '₹500 நலநிதி ஒப்புதல் பெற்றது. Member ID மற்றும் 4 மாத அட்டை வழங்கப்பட்டது.' : '4 மாத உறுப்பினர் அட்டை Renewal செய்யப்பட்டது.' });
+      return json(res, 200, { ok:true, message: member.memberNumber ? '4 மாத உறுப்பினர் அட்டை Renewal செய்யப்பட்டது.' : '₹500 நலநிதி ஒப்புதல் பெற்றது. Member ID மற்றும் 4 மாத அட்டை வழங்கப்பட்டது.' });
     }
     return json(res, 200, { ok:true, message: 'Renewal கோரிக்கை நிராகரிக்கப்பட்டது.' });
   }
@@ -550,7 +558,7 @@ async function api(req, res, pathname) {
     if (!title || !body) return fail(res, 400, 'அறிவிப்பு தலைப்பு மற்றும் விவரங்களை நிரப்பவும்.');
     const key = value => String(value || '').normalize('NFKC').toLocaleLowerCase('ta-IN').replace(/\s+/g,' ').trim();
     if (store.notices.some(n => key(n.title) === key(title) && key(n.body) === key(body))) return fail(res, 409, 'இதுபோன்ற அறிவிப்பு ஏற்கனவே உள்ளது. அதே தகவலை மீண்டும் வெளியிடவில்லை.');
-    const notice = { id: crypto.randomUUID(), title, body, createdAt: new Date().toISOString() };
+    const notice = { id: crypto.randomUUID(), title, body, createdAt: new Date().toISOString(), archived: false };
     store.notices.push(notice); await persist(); return json(res, 201, { ok:true, notice:publicNotice(notice) });
   }
   if (req.method === 'POST' && pathname === '/api/admin/office-bearers') {
@@ -569,6 +577,24 @@ async function api(req, res, pathname) {
     store.officeBearers = store.officeBearers.filter(o => o.id !== deleteOfficer[1]); await persist(); return json(res, 200, { ok:true });
   }
 
+  const editNotice = pathname.match(/^\/api\/admin\/notices\/([a-f0-9-]+)$/i);
+  if (req.method === 'PUT' && editNotice) {
+    const session = requireSession(req, res, 'admin'); if (!session) return;
+    const notice = store.notices.find(n => n.id === editNotice[1]); if (!notice) return fail(res, 404, 'அறிவிப்பு கிடைக்கவில்லை.');
+    const b = await readBody(req); const title = clean(b.title, 140), body = clean(b.body, 2500);
+    if (!title || !body) return fail(res, 400, 'அறிவிப்பு தலைப்பு மற்றும் விவரங்களை நிரப்பவும்.');
+    const key = value => String(value || '').normalize('NFKC').toLocaleLowerCase('ta-IN').replace(/\s+/g,' ').trim();
+    if (store.notices.some(n => n.id !== notice.id && n.archived !== true && key(n.title) === key(title) && key(n.body) === key(body))) return fail(res, 409, 'இதே உள்ளடக்கத்தில் மற்றொரு அறிவிப்பு ஏற்கனவே உள்ளது.');
+    notice.title = title; notice.body = body; notice.updatedAt = new Date().toISOString();
+    await persist(); return json(res, 200, { ok:true, notice:publicNotice(notice) });
+  }
+  const restoreNotice = pathname.match(/^\/api\/admin\/notices\/([a-f0-9-]+)\/restore$/i);
+  if (req.method === 'POST' && restoreNotice) {
+    const session = requireSession(req, res, 'admin'); if (!session) return;
+    const notice = store.notices.find(n => n.id === restoreNotice[1]); if (!notice) return fail(res, 404, 'அறிவிப்பு கிடைக்கவில்லை.');
+    notice.archived = false; delete notice.archivedAt; notice.createdAt = new Date().toISOString(); notice.updatedAt = new Date().toISOString();
+    await persist(); return json(res, 200, { ok:true, notice:publicNotice(notice) });
+  }
   const deleteNotice = pathname.match(/^\/api\/admin\/notices\/([a-f0-9-]+)$/i);
   if (req.method === 'DELETE' && deleteNotice) {
     const session = requireSession(req, res, 'admin'); if (!session) return;
