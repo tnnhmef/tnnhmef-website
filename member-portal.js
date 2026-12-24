@@ -45,8 +45,8 @@ async function loadMemberGallery(){
   const panel=$('#memberGalleryPanel');host.replaceChildren();
   try{
     const data=await api('/api/member/gallery');
-    if(!data.albums.length){if(panel)panel.hidden=true;return;}
     if(panel)panel.hidden=false;
+    if(!data.albums.length){text(host,'p','நிர்வாகம் இன்னும் புகைப்பட ஆல்பங்களை வெளியிடவில்லை.','workspace-note');return;}
     data.albums.forEach(album=>{
       const card=document.createElement('article');card.className='member-gallery-album';
       text(card,'h3',album.title);text(card,'p',`${date(album.eventDate)}${album.district?' • '+album.district:''}`,'gallery-meta');
