@@ -54,10 +54,13 @@ $('#joinForm').addEventListener('submit', async e => {
   try {
     const result=await api('/api/register',{method:'POST',body:JSON.stringify(data)});
     message.style.color='#17643a';
-    message.textContent=`${result.message} விண்ணப்பக் குறிப்பு எண்: ${result.reference}. கட்டணத்தை நிர்வாகி சரிபார்த்து ஒப்புதல் அளித்த பிறகு கட்டண ரசீது நிர்வாகப் பதிவில் கிடைக்கும்.`;
-    form.reset(); button.classList.add('hidden');
-  } catch (err) { message.textContent=err.message; message.style.color='#a32929'; }
-  finally { button.disabled=false; if(!button.classList.contains('hidden')) button.textContent='விண்ணப்பத்தைச் சமர்ப்பிக்கவும்'; }
+    message.textContent=`${result.message} விண்ணப்பக் குறிப்பு எண்: ${result.reference}. நிர்வாகம் கட்டணத்தைச் சரிபார்த்து ஒப்புதல் அளித்த பிறகு Member Login மூலம் தொடரலாம். 3 விநாடிகளில் Login பக்கத்திற்குச் செல்கிறீர்கள்...`;
+    form.reset(); button.textContent='பதிவு வெற்றிகரமாக முடிந்தது';
+    window.setTimeout(() => window.location.replace('member-login.html?registered=1'), 3000);
+  } catch (err) {
+    message.textContent=err.message; message.style.color='#a32929';
+    button.disabled=false; button.textContent='விண்ணப்பத்தைச் சமர்ப்பிக்கவும்';
+  }
 });
 
 async function compressMemberPhoto(file){
