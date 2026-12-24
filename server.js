@@ -510,12 +510,12 @@ async function api(req, res, pathname) {
     if (approveMatch[2] === 'reject') { if (member.status !== 'pending') return fail(res, 409, 'இந்த விண்ணப்பம் ஏற்கனவே பரிசீலிக்கப்பட்டுள்ளது.'); member.status = 'rejected'; await persist(); return json(res, 200, { ok:true, message:'விண்ணப்பம் நிராகரிக்கப்பட்டது.' }); }
     if (member.status !== 'pending') return fail(res, 409, 'இந்த விண்ணப்பம் ஏற்கனவே பரிசீலிக்கப்பட்டுள்ளது.');
     member.status = 'approved'; member.approvedAt = new Date().toISOString();
-    if (member.paidAmount === 500 && !member.memberNumber) member.memberNumber = generateMemberNumber();
-    if (member.paidAmount === 500) { member.cardIssuedAt = member.approvedAt; member.cardExpiresAt = addCalendarMonths(new Date(member.approvedAt), 4).toISOString(); }
+    if (Number(member.paidAmount) === 500 && !member.memberNumber) member.memberNumber = generateMemberNumber();
+    if (Number(member.paidAmount) === 500) { member.cardIssuedAt = member.approvedAt; member.cardExpiresAt = addCalendarMonths(new Date(member.approvedAt), 4).toISOString(); }
     const initialPayment = store.payments.find(p => p.memberId === member.id && p.status === 'pending');
     if (initialPayment) { initialPayment.status = 'approved'; initialPayment.approvedAt = member.approvedAt; }
     await persist();
-    return json(res, 200, { ok:true, message: member.paidAmount === 500 ? 'உறுப்பினர் அங்கீகரிக்கப்பட்டு Member ID மற்றும் 4 மாத அட்டை வழங்கப்பட்டது.' : '₹100 மாதாந்திர உறுப்பினர் பதிவு அங்கீகரிக்கப்பட்டது.' });
+    return json(res, 200, { ok:true, message: Number(member.paidAmount) === 500 ? 'உறுப்பினர் அங்கீகரிக்கப்பட்டு Member ID மற்றும் 4 மாத அட்டை வழங்கப்பட்டது.' : '₹100 மாதாந்திர உறுப்பினர் பதிவு அங்கீகரிக்கப்பட்டது.' });
   }
 
   const renewalMatch = pathname.match(/^\/api\/admin\/renewals\/([a-f0-9-]+)\/(approve|reject)$/i);
@@ -524,6 +524,7 @@ async function api(req, res, pathname) {
     const renewal = store.renewals.find(r => r.id === renewalMatch[1]); if (!renewal) return fail(res, 404, 'Renewal கோரிக்கை கிடைக்கவில்லை.');
     if (renewal.status !== 'pending') return fail(res, 409, 'இந்த Renewal ஏற்கனவே பரிசீலிக்கப்பட்டுள்ளது.');
     const member = store.members.find(m => m.id === renewal.memberId); if (!member) return fail(res, 404, 'உறுப்பினர் கிடைக்கவில்லை.');
+    const isUpgradeToFullMembership = !member.memberNumber;
     if (renewalMatch[2] === 'reject') renewal.status = 'rejected';
     else {
       const now = new Date(); const oldExpiry = member.cardExpiresAt ? new Date(member.cardExpiresAt) : now;
@@ -539,7 +540,7 @@ async function api(req, res, pathname) {
       const linkedPayment = store.payments.find(p => p.memberId === member.id && p.transactionId === renewal.transactionId);
       if (linkedPayment) { linkedPayment.status = 'approved'; linkedPayment.approvedAt = new Date().toISOString(); }
       await persist();
-      return json(res, 200, { ok:true, message: member.memberNumber ? '4 மாத உறுப்பினர் அட்டை Renewal செய்யப்பட்டது.' : '₹500 நலநிதி ஒப்புதல் பெற்றது. Member ID மற்றும் 4 மாத அட்டை வழங்கப்பட்டது.' });
+      return json(res, 200, { ok:true, message: isUpgradeToFullMembership ? '₹500 நலநிதி ஒப்புதல் பெற்றது. Member ID மற்றும் 4 மாத அட்டை வழங்கப்பட்டது.' : '4 மாத உறுப்பினர் அட்டை Renewal செய்யப்பட்டது.' });
     }
     return json(res, 200, { ok:true, message: 'Renewal கோரிக்கை நிராகரிக்கப்பட்டது.' });
   }

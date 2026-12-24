@@ -146,16 +146,34 @@ async function load() {
   const monthlyPanel = $('#monthlyPaymentPanel'); if (monthlyPanel) monthlyPanel.style.display = (Number(member.paidAmount) === 100 && member.status === 'approved' && !data.monthlyAccessActive) ? 'block' : 'none';
   if(data.monthlyPaymentPending && $('#monthlyPayMessage')) { $('#monthlyPayMessage').textContent='இந்த மாதக் கட்டணம் நிர்வாகி சரிபார்ப்பில் உள்ளது. மீண்டும் சமர்ப்பிக்க வேண்டாம்.'; $('#monthlyPayButton').disabled=true; }
   else if ($('#monthlyPayButton')) { $('#monthlyPayButton').disabled=false; if ($('#monthlyPayMessage')) $('#monthlyPayMessage').textContent=''; }
-  ['cardPanel','renewalPanel','directoryPanel'].forEach(id=>{const el=document.getElementById(id);if(el && Number(member.paidAmount)===100) el.style.display='none';});
+  // ₹100 members do not receive a card or directory access, but may upgrade via the ₹500 welfare-fund request.
+  ['cardPanel','directoryPanel'].forEach(id=>{const el=document.getElementById(id);if(el) el.style.display=Number(member.paidAmount)===100?'none':'';});
+  const renewalPanel = $('#renewalPanel');
+  const renewalTitle = renewalPanel?.querySelector('h2');
+  const renewalAmount = renewalPanel?.querySelector('.amount-chip');
+  const renewalNote = renewalPanel?.querySelector('.workspace-note');
+  const renewalQrText = renewalPanel?.querySelector('.renew-qr span');
+  if (Number(member.paidAmount) === 100) {
+    if (renewalTitle) renewalTitle.textContent = '₹500 நலநிதி செலுத்தி முழு உறுப்பினராக மேம்படுத்துதல்';
+    if (renewalAmount) renewalAmount.textContent = '₹500';
+    if (renewalNote) renewalNote.textContent = '₹500 நலநிதி செலுத்தி Transaction ID-ஐப் பதிவு செய்யவும். நிர்வாகச் சரிபார்ப்பு மற்றும் ஒப்புதலுக்குப் பிறகு Member ID மற்றும் 4 மாத உறுப்பினர் அட்டை வழங்கப்படும்.';
+    if (renewalQrText) renewalQrText.textContent = 'UPI மூலம் ₹500 செலுத்தவும்.';
+  } else {
+    if (renewalTitle) renewalTitle.textContent = '4 மாத அட்டை புதுப்பித்தல்';
+    if (renewalAmount) renewalAmount.textContent = '₹400';
+    if (renewalNote) renewalNote.textContent = 'கட்டணத்தைச் செலுத்திய பிறகு UPI Transaction ID-ஐப் பதிவு செய்யவும். நிர்வாகச் சரிபார்ப்புக்குப் பிறகு அட்டை மேலும் 4 மாதங்களுக்கு நீட்டிக்கப்படும்.';
+    if (renewalQrText) renewalQrText.textContent = 'UPI மூலம் ₹400 செலுத்தவும்.';
+  }
   const profilePanel = $('#profile')?.closest('.workspace-card'); if(profilePanel && Number(member.paidAmount)===100 && !data.monthlyAccessActive) profilePanel.style.display='none';
   const status = $('#statusBox'); status.className = 'status';
   if (Number(member.paidAmount) === 100 && !data.monthlyAccessActive) { status.classList.add('bad'); status.textContent = 'இந்த மாத ₹100 கட்டணம் நிலுவையில் உள்ளது. கட்டணம் செலுத்தி நிர்வாக ஒப்புதல் பெற்ற பிறகு முழு உறுப்பினர் அணுகல் திறக்கப்படும்.'; }
   else if (member.status === 'pending') status.textContent = 'உங்கள் விண்ணப்பம் நிர்வாகி சரிபார்ப்பில் உள்ளது. உங்கள் மொபைல் எண் மற்றும் கடவுச்சொல் மூலம் Login செய்து விவரங்களைப் பார்க்கலாம்.';
   else if (member.status === 'rejected') { status.classList.add('bad'); status.textContent = 'உங்கள் விண்ணப்பம் நிராகரிக்கப்பட்டுள்ளது. விவரங்களுக்கு கூட்டமைப்பு நிர்வாகியைத் தொடர்புகொள்ளவும்.'; }
   else if (data.active) { status.classList.add('good'); status.textContent = `உங்கள் உறுப்பினர் அட்டை செயலில் உள்ளது. செல்லுபடியாகும் கடைசி நாள்: ${date(member.cardExpiresAt)}.`; }
-  else status.textContent = member.paidAmount === 100 && !member.memberNumber ? '₹100 மாதாந்திர உறுப்பினர். Member ID அல்லது உறுப்பினர் அட்டை வழங்கப்படாது. ₹500 நலநிதி செலுத்தி நிர்வாக ஒப்புதல் பெற்றால் Member ID மற்றும் 4 மாத அட்டை கிடைக்கும்.' : 'உங்கள் பதிவு அங்கீகரிக்கப்பட்டுள்ளது. 4 மாத அட்டை தற்போது செயலில் இல்லை.';
+  else status.textContent = Number(member.paidAmount) === 100 && !member.memberNumber ? '₹100 மாதாந்திர உறுப்பினர். Member ID அல்லது உறுப்பினர் அட்டை வழங்கப்படாது. ₹500 நலநிதி செலுத்தி நிர்வாக ஒப்புதல் பெற்றால் Member ID மற்றும் 4 மாத அட்டை கிடைக்கும்.' : 'உங்கள் பதிவு அங்கீகரிக்கப்பட்டுள்ளது. 4 மாத அட்டை தற்போது செயலில் இல்லை.';
 
   const profile = $('#profile'); profile.replaceChildren();
+  addField(profile, 'உறுப்பினர் திட்டம்', Number(member.paidAmount) === 500 ? '₹500 நலநிதி + 4 மாத உறுப்பினர் அட்டை' : '₹100 மாதாந்திர உறுப்பினர்');
   addField(profile, 'உறுப்பினர் எண்', member.memberNumber || 'ஒதுக்கப்படவில்லை');
   addField(profile, 'முழுப் பெயர்', member.name); addField(profile, 'தந்தை / கணவர் பெயர்', member.fatherName); addField(profile, 'பிறந்த தேதி', member.dateOfBirth ? date(member.dateOfBirth) : '—'); addField(profile, 'பாலினம்', member.gender); addField(profile, 'முகவரி', member.address); addField(profile, 'மொபைல் எண்', member.phone);
   addField(profile, 'மாவட்டம்', member.district); addField(profile, 'பணிபுரியும் இடம்', member.workplace);
@@ -166,10 +184,10 @@ async function load() {
   const renewButton = $('#renewButton');
   renewButton.disabled = Boolean(data.pendingRenewal || member.status !== 'approved' || !data.renewalEligible);
   if (data.pendingRenewal) renewButton.textContent = 'Renewal கோரிக்கை நிலுவையில் உள்ளது';
-  else if (member.paidAmount === 100 && !member.memberNumber) { renewButton.textContent = '₹500 நலநிதி செலுத்தி Member ID / அட்டை பெற'; }
+  else if (Number(member.paidAmount) === 100 && !member.memberNumber) { renewButton.textContent = '₹500 நலநிதி செலுத்தி Member ID / அட்டை பெற'; }
   else if (member.status !== 'approved') renewButton.textContent = 'முதலில் விண்ணப்ப அங்கீகாரம் தேவை';
   else if (!data.renewalEligible) renewButton.textContent = 'அட்டை காலாவதிக்கு 30 நாட்கள் முன் Renewal செய்யலாம்';
-  else renewButton.textContent = 'Renewal கோரிக்கை அனுப்பு – ₹400';
+  else renewButton.textContent = Number(member.paidAmount) === 100 ? '₹500 நலநிதி கோரிக்கை அனுப்பு' : 'Renewal கோரிக்கை அனுப்பு – ₹400';
 
   const visibility = $('#directoryVisibility'); visibility.checked = Boolean(member.directoryVisible); visibility.disabled = member.status !== 'approved';
   visibility.onchange = saveDirectoryVisibility;
