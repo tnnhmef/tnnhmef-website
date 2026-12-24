@@ -59,7 +59,18 @@ async function loadMemberGallery(){
 
 function renderHistory(member, history) {
   const rows = $('#renewalHistoryRows'); rows.replaceChildren();
-  const entries = [{ createdAt: member.createdAt, label: 'உறுப்பினர் பதிவு', amount: member.paidAmount, status: member.status }, ...history.map(r => ({ createdAt: r.createdAt, label: '4 மாத அட்டை Renewal', amount: r.amount, status: r.status })), ...(currentPayments || []).map(p => ({ createdAt:p.createdAt, label:p.type === 'monthly_100' ? `மாதாந்திர கட்டணம் ${p.monthKey || ''}` : p.type, amount:p.amount, status:p.status }))];
+  const payments = (currentPayments || []).map(p => ({
+    createdAt: p.createdAt,
+    label: p.type === 'monthly_100' ? `மாதாந்திர கட்டணம் ${p.monthKey || ''}` : p.type === 'initial_500' ? 'முழு உறுப்பினர் பதிவு' : p.type === 'renewal_400' ? '4 மாத அட்டை புதுப்பித்தல்' : 'கட்டணம்',
+    amount: p.amount,
+    status: p.status
+  }));
+  const hasInitialRegistrationPayment = payments.some(p => p.label === 'முழு உறுப்பினர் பதிவு');
+  const entries = [
+    ...(!hasInitialRegistrationPayment ? [{ createdAt: member.createdAt, label: 'உறுப்பினர் பதிவு', amount: member.paidAmount, status: member.status }] : []),
+    ...history.map(r => ({ createdAt: r.createdAt, label: '4 மாத அட்டை புதுப்பித்தல்', amount: r.amount, status: r.status })),
+    ...payments
+  ];
   entries.sort((a,b) => new Date(b.createdAt) - new Date(a.createdAt));
   if (!entries.length) { const tr = rows.insertRow(); const td = tr.insertCell(); td.colSpan = 4; td.textContent = 'கட்டண வரலாறு இல்லை.'; return; }
   entries.forEach(item => {
