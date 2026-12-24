@@ -42,10 +42,12 @@ function addField(parent, label, value) {
   text(box, 'small', label); text(box, 'strong', value || '—'); parent.appendChild(box);
 }
 async function loadMemberGallery(){
-  const host=$('#memberGalleryAlbums');if(!host)return;host.replaceChildren();
+  const host=$('#memberGalleryAlbums');if(!host)return;
+  const panel=$('#memberGalleryPanel');host.replaceChildren();
   try{
     const data=await api('/api/member/gallery');
-    if(!data.albums.length){text(host,'p','புகைப்படங்கள் இன்னும் பதிவேற்றப்படவில்லை.','workspace-note');return;}
+    if(!data.albums.length){if(panel)panel.hidden=true;return;}
+    if(panel)panel.hidden=false;
     data.albums.forEach(album=>{
       const card=document.createElement('article');card.className='member-gallery-album';
       text(card,'h3',album.title);text(card,'p',`${date(album.eventDate)}${album.district?' • '+album.district:''}`,'gallery-meta');
@@ -53,7 +55,7 @@ async function loadMemberGallery(){
       album.photos.forEach((src,index)=>{const img=document.createElement('img');img.src=src;img.alt=`${album.title} – ${index+1}`;img.loading='lazy';img.addEventListener('click',()=>{const viewer=document.createElement('div');viewer.className='gallery-lightbox';const full=document.createElement('img');full.src=src;full.alt=img.alt;viewer.appendChild(full);viewer.addEventListener('click',()=>viewer.remove());document.body.appendChild(viewer);});grid.appendChild(img);});
       card.appendChild(grid);host.appendChild(card);
     });
-  }catch(e){text(host,'p',e.message,'workspace-note');}
+  }catch(e){if(panel)panel.hidden=false;text(host,'p',e.message,'workspace-note');}
 }
 
 async function loadDirectory() {
@@ -176,8 +178,12 @@ async function load() {
   $('#directoryVisibilityMsg').textContent = member.directoryVisible ? 'உங்கள் பெயர் உறுப்பினர் பட்டியலில் காட்டப்படும்.' : 'உங்கள் பெயர் உறுப்பினர் பட்டியலில் காட்டப்படாது.';
 
   const notices = $('#notices'); notices.replaceChildren();
-  if (!data.notices.length) text(notices, 'p', 'புதிய அறிவிப்புகள் இல்லை.');
-  data.notices.forEach(n => { const item = document.createElement('div'); item.className = 'notice-item'; text(item, 'strong', n.title); text(item, 'p', n.body); text(item, 'small', date(n.createdAt)); notices.appendChild(item); });
+  const noticesPanel = $('#noticesPanel');
+  const portalBottomGrid = noticesPanel?.closest('.portal-bottom-grid');
+  const hasNotices = Array.isArray(data.notices) && data.notices.length > 0;
+  if (noticesPanel) noticesPanel.hidden = !hasNotices;
+  if (portalBottomGrid) portalBottomGrid.classList.toggle('single-panel', !hasNotices);
+  if (hasNotices) data.notices.forEach(n => { const item = document.createElement('div'); item.className = 'notice-item'; text(item, 'strong', n.title); text(item, 'p', n.body); text(item, 'small', date(n.createdAt)); notices.appendChild(item); });
 
   if (data.active) await loadDirectory();
   else { const rows = $('#directoryRows'); rows.replaceChildren(); const tr = rows.insertRow(); const td = tr.insertCell(); td.colSpan = 3; td.textContent = 'செயலில் உள்ள 4 மாத அட்டை கொண்ட உறுப்பினர்கள் மட்டுமே இந்தப் பட்டியலைப் பார்க்க முடியும்.'; }
