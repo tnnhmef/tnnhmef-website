@@ -11,12 +11,6 @@ const planDetails = {
   registration: { amount: 100, label: '₹100 மாதாந்திர உறுப்பினர்', card: false },
   registration_card: { amount: 500, label: 'நலநிதி + 4 மாத உறுப்பினர் அட்டை', card: true }
 };
-function showFormMessage(message, color = '#a32929') {
-  const el = $('#formMsg');
-  el.textContent = message;
-  el.style.color = color;
-  el.classList.toggle('is-visible', Boolean(message));
-}
 function setStep(active) {
   ['step1','step2','step3'].forEach((id,i) => $('#'+id).classList.toggle('active', i === active-1));
 }
@@ -45,25 +39,26 @@ $('#joinForm').addEventListener('submit', async e => {
   e.preventDefault();
   const form=e.currentTarget, message=$('#formMsg'), button=$('#submitJoin');
   const data=Object.fromEntries(new FormData(form).entries());
-  if (!selectedPlan || !planDetails[selectedPlan]) { showFormMessage('முதலில் கட்டணத் தேர்வை முடிக்கவும்.'); return; }
-  if (data.password !== data.confirmPassword) { showFormMessage('இரண்டு கடவுச்சொற்களும் ஒன்றாக இல்லை.'); return; }
+  if (!selectedPlan || !planDetails[selectedPlan]) { message.textContent='முதலில் கட்டணத் தேர்வை முடிக்கவும்.'; return; }
+  if (data.password !== data.confirmPassword) { message.textContent='இரண்டு கடவுச்சொற்களும் ஒன்றாக இல்லை.'; message.style.color='#a32929'; return; }
   delete data.confirmPassword; data.membershipPlan=selectedPlan;
   delete data.memberPhoto;
   const photoFile = $('#memberPhoto')?.files?.[0];
-  if (selectedPlan === 'registration_card' && !photoFile) { showFormMessage('₹500 உறுப்பினர் அட்டைக்குப் புகைப்படம் அவசியம்.'); return; }
+  if (selectedPlan === 'registration_card' && !photoFile) { message.textContent='₹500 உறுப்பினர் அட்டைக்குப் புகைப்படம் அவசியம்.'; message.style.color='#a32929'; return; }
   if (photoFile) {
     try { data.photoData = await compressMemberPhoto(photoFile); }
-    catch (err) { showFormMessage(err.message || 'புகைப்படத்தைச் செயலாக்க முடியவில்லை.'); return; }
+    catch (err) { message.textContent=err.message; message.style.color='#a32929'; return; }
   }
 
-  button.disabled=true; button.textContent='சமர்ப்பிக்கப்படுகிறது...'; showFormMessage('');
+  button.disabled=true; button.textContent='சமர்ப்பிக்கப்படுகிறது...'; message.textContent='';
   try {
     const result=await api('/api/register',{method:'POST',body:JSON.stringify(data)});
-    showFormMessage(`${result.message} விண்ணப்பக் குறிப்பு எண்: ${result.reference}. நிர்வாகம் கட்டணத்தைச் சரிபார்த்து ஒப்புதல் அளித்த பிறகு Member Login மூலம் தொடரலாம். 3 விநாடிகளில் Login பக்கத்திற்குச் செல்கிறீர்கள்...`, '#17643a');
+    message.style.color='#17643a';
+    message.textContent=`${result.message} விண்ணப்பக் குறிப்பு எண்: ${result.reference}. நிர்வாகம் கட்டணத்தைச் சரிபார்த்து ஒப்புதல் அளித்த பிறகு Member Login மூலம் தொடரலாம். 3 விநாடிகளில் Login பக்கத்திற்குச் செல்கிறீர்கள்...`;
     form.reset(); button.textContent='பதிவு வெற்றிகரமாக முடிந்தது';
     window.setTimeout(() => window.location.replace('member-login.html?registered=1'), 3000);
   } catch (err) {
-    showFormMessage(err.message || 'பதிவு செய்ய முடியவில்லை. இணைய இணைப்பைச் சரிபார்த்து மீண்டும் முயற்சிக்கவும்.');
+    message.textContent=err.message; message.style.color='#a32929';
     button.disabled=false; button.textContent='விண்ணப்பத்தைச் சமர்ப்பிக்கவும்';
   }
 });

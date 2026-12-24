@@ -183,6 +183,7 @@ function uniqueNotices(items, includeArchived = false) {
 
 // Admin recovery codes are short-lived, single-use, rate-limited, and kept only in memory.
 const adminRecoveryCodes = new Map();
+const memberRecoveryCodes = new Map();
 function getAdminCredentials() {
   if (store.adminCredentials?.username && store.adminCredentials?.salt && store.adminCredentials?.passwordHash) return store.adminCredentials;
   if (process.env.ADMIN_USERNAME && process.env.ADMIN_SALT && process.env.ADMIN_PASSWORD_HASH) return { username: process.env.ADMIN_USERNAME, salt: process.env.ADMIN_SALT, passwordHash: process.env.ADMIN_PASSWORD_HASH };
@@ -194,6 +195,22 @@ function recoveryMailConfig() {
   const to = process.env.ADMIN_RECOVERY_EMAIL;
   const from = process.env.RESEND_FROM_EMAIL || 'TN NHMEF Admin Recovery <admin@mail.tnnhmef.org>';
   return { apiKey, to, from, configured: Boolean(apiKey && to) };
+}
+async function sendMemberRecoveryCode(to, code) {
+  const apiKey = process.env.RESEND_API_KEY;
+  const from = process.env.RESEND_FROM_EMAIL || 'TN NHMEF Member Support <admin@mail.tnnhmef.org>';
+  if (!apiKey) throw new Error('Resend API key is not configured.');
+  const response = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      from,
+      to: [to],
+      subject: 'TN NHMEF Member Password Reset OTP',
+      text: `Your TN NHMEF password reset verification code is: ${code}\n\nThis code expires in 5 minutes and can be used only once. If you did not request this, ignore this email.`
+    })
+  });
+  if (!response.ok) { const detail = await response.text().catch(() => ''); throw new Error(`Resend API ${response.status}: ${detail.slice(0, 300)}`); }
 }
 async function sendAdminRecoveryCode(to, code, action) {
   const cfg = recoveryMailConfig();
@@ -243,7 +260,7 @@ async function api(req, res, pathname) {
     if (paidAmount === 500 && !photoData) return fail(res, 400, '₹500 உறுப்பினர் அட்டைக்குப் புகைப்படம் அவசியம்.');
     const directoryVisible = b.directoryConsent === 'yes';
     if (!name || !validPhone(phone) || !districts.includes(district) || !workplace || !paidAmount || password.length < 8 || password.length > 128) return fail(res, 400, 'அனைத்து கட்டாய விவரங்களையும் சரியாக நிரப்பவும். கடவுச்சொல் குறைந்தது 8 எழுத்துகள் இருக்க வேண்டும்.');
-    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail(res, 400, 'மின்னஞ்சல் முகவரி சரியானதாக இல்லை.');
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail(res, 400, 'கடவுச்சொல் மீட்டெடுக்க சரியான மின்னஞ்சல் முகவரியை கட்டாயம் உள்ளிடவும்.');
     if (photoData && (photoData.length > 240000 || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(photoData))) return fail(res, 400, 'புகைப்படம் சரியான JPG / PNG / WEBP வடிவில் இருக்க வேண்டும்; அளவு குறைவாக இருக்க வேண்டும்.');
     const normalizedName = normalizeIdentity(name);
     const normalizedFatherName = normalizeIdentity(fatherName);
@@ -263,6 +280,47 @@ async function api(req, res, pathname) {
     store.payments.push({ id: crypto.randomUUID(), memberId: member.id, type: membershipPlan === 'registration' ? 'monthly_100' : 'initial_500', monthKey: membershipPlan === 'registration' ? new Date(Date.now() + 330*60*1000).toISOString().slice(0,7) : null, amount: paidAmount, transactionId: txn, status: 'pending', createdAt: member.createdAt, approvedAt: null });
     await persist();
     return json(res, 201, { ok: true, message: 'உங்கள் விண்ணப்பம் பெறப்பட்டது. பதிவு செய்த மொபைல் எண் மற்றும் கடவுச்சொல் மூலம் Member Login செய்யலாம். ₹500 விண்ணப்பத்திற்கு நிர்வாக ஒப்புதல் பெற்ற பிறகே Member ID மற்றும் அட்டை வழங்கப்படும்.', reference: 'TNH-' + member.id.slice(0, 8).toUpperCase() });
+  }
+
+  if (req.method === 'POST' && pathname === '/api/member/recovery/request') {
+    if (!checkOrigin(req)) return fail(res, 403, 'பாதுகாப்பு சரிபார்ப்பு தோல்வியடைந்தது.');
+    if (!rateLimit(req, 'member-recovery-request', 3, 15 * 60 * 1000)) return fail(res, 429, 'பலமுறை முயற்சி செய்யப்பட்டுள்ளது. 15 நிமிடங்கள் கழித்து முயற்சிக்கவும்.');
+    const b = await readBody(req); const phone = clean(b.phone, 10);
+    const key = crypto.randomBytes(32).toString('hex');
+    const genericMessage = 'இந்த எண்ணுக்கு கணக்கு மற்றும் பதிவு செய்யப்பட்ட Email இருந்தால், OTP அனுப்பப்படும். Email Inbox / Spam சரிபார்க்கவும்.';
+    const member = validPhone(phone) ? store.members.find(m => m.phone === phone && m.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(m.email)) : null;
+    const code = String(crypto.randomInt(100000, 1000000));
+    if (member) {
+      try {
+        await sendMemberRecoveryCode(member.email, code);
+        memberRecoveryCodes.set(key, { memberId:member.id, codeHash:crypto.createHash('sha256').update(code).digest('hex'), expiresAt:Date.now()+5*60*1000, attempts:0 });
+      } catch (error) {
+        console.error('Member recovery email failed:', error.message);
+        memberRecoveryCodes.set(key, { memberId:null, codeHash:crypto.randomBytes(32).toString('hex'), expiresAt:Date.now()+5*60*1000, attempts:0 });
+      }
+    } else {
+      memberRecoveryCodes.set(key, { memberId:null, codeHash:crypto.randomBytes(32).toString('hex'), expiresAt:Date.now()+5*60*1000, attempts:0 });
+    }
+    return json(res, 200, { ok:true, recoveryKey:key, message:genericMessage });
+  }
+  if (req.method === 'POST' && pathname === '/api/member/recovery/reset') {
+    if (!checkOrigin(req)) return fail(res, 403, 'பாதுகாப்பு சரிபார்ப்பு தோல்வியடைந்தது.');
+    if (!rateLimit(req, 'member-recovery-reset', 8, 15 * 60 * 1000)) return fail(res, 429, 'பலமுறை முயற்சி. சிறிது நேரம் கழித்து முயற்சிக்கவும்.');
+    const b = await readBody(req); const key = clean(b.recoveryKey, 100); const code = clean(b.code, 6); const password = String(b.newPassword || '');
+    const entry = memberRecoveryCodes.get(key);
+    if (!entry || entry.expiresAt < Date.now() || entry.attempts >= 5) { memberRecoveryCodes.delete(key); return fail(res, 400, 'OTP காலாவதியானது அல்லது தவறானது. புதிய OTP பெறவும்.'); }
+    entry.attempts++;
+    const supplied = crypto.createHash('sha256').update(code).digest('hex');
+    const a = Buffer.from(supplied, 'hex'); const expected = Buffer.from(entry.codeHash, 'hex');
+    if (!/^\d{6}$/.test(code) || !crypto.timingSafeEqual(a, expected)) return fail(res, 400, 'OTP தவறானது. மீண்டும் சரிபார்க்கவும்.');
+    if (password.length < 8 || password.length > 128) return fail(res, 400, 'புதிய கடவுச்சொல் குறைந்தது 8 எழுத்துகள் இருக்க வேண்டும்.');
+    const member = store.members.find(m => m.id === entry.memberId);
+    if (!member) { memberRecoveryCodes.delete(key); return fail(res, 400, 'உறுப்பினர் விவரம் கிடைக்கவில்லை.'); }
+    const hashed = await hashPassword(password);
+    member.passwordSalt = hashed.salt; member.passwordHash = hashed.hash;
+    await persist(); memberRecoveryCodes.delete(key);
+    for (const [token, session] of sessions.entries()) if (session.role === 'member' && session.userId === member.id) sessions.delete(token);
+    return json(res, 200, { ok:true, message:'புதிய கடவுச்சொல் வெற்றிகரமாக அமைக்கப்பட்டது. புதிய Password மூலம் Login செய்யவும்.' });
   }
 
   if (req.method === 'POST' && pathname === '/api/member/login') {
@@ -514,6 +572,16 @@ async function api(req, res, pathname) {
     const renewals = store.renewals.map(r => ({ ...r, member: (() => { const m = store.members.find(x => x.id === r.memberId); return m ? { id:m.id, name:m.name, phone:m.phone, memberNumber:m.memberNumber, district:m.district } : null; })() }));
     const payments = store.payments.map(p => ({ ...p, member: (() => { const m = store.members.find(x => x.id === p.memberId); return m ? { id:m.id, name:m.name, phone:m.phone, memberNumber:m.memberNumber, district:m.district } : null; })() }));
     return json(res, 200, { ok: true, revision:store.updatedAt || '', members, renewals, payments, pendingAmount: payments.filter(p => p.status === 'pending').reduce((sum,p) => sum + Number(p.amount || 0),0) + store.renewals.filter(r => r.status === 'pending').reduce((sum,r) => sum + Number(r.amount || 0),0), notices: uniqueNotices(store.notices, true).map(publicNotice), officeBearers: [...store.officeBearers].map(publicOfficeBearer) });
+  }
+  const editMemberEmail = pathname.match(/^\/api\/admin\/members\/([a-f0-9-]+)\/email$/i);
+  if (req.method === 'POST' && editMemberEmail) {
+    const session = requireSession(req, res, 'admin'); if (!session) return;
+    const member = store.members.find(m => m.id === editMemberEmail[1]); if (!member) return fail(res, 404, 'உறுப்பினர் கிடைக்கவில்லை.');
+    const b = await readBody(req); const email = clean(b.email, 120).toLowerCase();
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail(res, 400, 'சரியான Email முகவரியை உள்ளிடவும்.');
+    member.email = email;
+    store.auditLog.push({ id:crypto.randomUUID(), action:'update_member_email', memberId:member.id, at:new Date().toISOString() });
+    await persist(); return json(res, 200, { ok:true, message:'உறுப்பினரின் Email முகவரி புதுப்பிக்கப்பட்டது.' });
   }
   const approveMatch = pathname.match(/^\/api\/admin\/members\/([a-f0-9-]+)\/(approve|reject)$/i);
   if (req.method === 'POST' && approveMatch) {

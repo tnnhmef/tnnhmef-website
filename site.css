@@ -181,7 +181,7 @@ button,a,input,select,textarea{-webkit-tap-highlight-color:transparent}
 .consent-row input{margin-top:4px;flex:0 0 auto;width:16px;height:16px;accent-color:var(--navy)}
 .consent-row small{color:#7a858d}
 .submit-row .btn{min-width:240px}
-.message{display:none;padding:12px 14px;margin-top:12px;border:1px solid #e5c6c8;font-size:13px;line-height:1.6;border-radius:8px;background:#fff8f8}.message.is-visible{display:block}.message.is-visible[style*="23, 100, 58"],.message.is-visible[style*="#17643a"]{background:#f0faf4;border-color:#b8ddc7}
+.message{display:none;padding:12px 14px;margin-top:12px;border:1px solid #e5c6c8;font-size:13px;line-height:1.6}
 .inner-footer{background:var(--navy);color:#c6d0d7;padding-block:14px;font-size:11px}
 
 /* Authentication */
