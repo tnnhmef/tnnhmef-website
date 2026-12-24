@@ -223,8 +223,6 @@ button,a,input,select,textarea{-webkit-tap-highlight-color:transparent}
 .portal-bottom-grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(300px,.75fr);gap:18px;align-items:start}
 .portal-bottom-grid.single-panel{grid-template-columns:minmax(0,1fr)}
 #noticesPanel[hidden],#memberGalleryPanel[hidden]{display:none!important}
-.directory-consent{padding:10px;background:#f5f7f8;border:1px solid #e2e7ea;margin:12px 0}
-.directory-filters{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px}
 .table-wrap{width:100%;overflow:auto;border:1px solid #e0e5e8}
 table{width:100%;border-collapse:collapse;min-width:600px;background:#fff;font-size:12px}
 th,td{padding:11px 12px;text-align:left;border-bottom:1px solid #e5e9ec;vertical-align:top}
@@ -285,7 +283,6 @@ tbody tr:last-child td{border-bottom:0}tbody tr:hover{background:#fafbfc}
   .payment-grid{grid-template-columns:1fr;gap:15px}.qr-panel{display:grid;grid-template-columns:125px 1fr;align-items:center;text-align:left;gap:12px;padding:12px}.payment-qr{width:125px;margin:0}.qr-panel p{font-size:11px}.bank-details div{grid-template-columns:105px minmax(0,1fr);padding:8px 0;font-size:12px}
   .application-form{grid-template-columns:1fr;gap:12px}.field-wide{grid-column:auto}.submit-row .btn{width:100%;min-width:0}
   .auth-page{padding:14px}.auth-shell{grid-template-columns:1fr;min-height:0}.auth-card{padding:25px}.auth-logo{width:62px;height:62px;margin-bottom:15px}.auth-card h1{font-size:24px}.auth-side{display:none}
-  .workspace-main{padding-block:22px 38px}.workspace-title{align-items:flex-start;flex-direction:column;gap:10px}.workspace-caption{display:none}.portal-top-grid,.portal-bottom-grid{grid-template-columns:1fr;gap:13px}.profile-grid{grid-template-columns:1fr 1fr;gap:0 12px}.renew-grid{grid-template-columns:115px 1fr;gap:12px}.renew-qr{padding:8px}.renew-qr img{width:95px}.renew-form{align-items:stretch;flex-direction:column}.renew-form .btn{width:100%}.directory-filters{grid-template-columns:1fr;gap:10px}
   .workspace-tools{gap:9px}.workspace-tools .btn{padding:7px 10px;font-size:11px}.admin-anchor-nav{width:100%;overflow:auto;flex-wrap:nowrap}.admin-anchor-nav a{white-space:nowrap;padding:8px 10px}.admin-summary{grid-template-columns:1fr 1fr;gap:8px}.summary-tile{padding:12px}.summary-tile span{font-size:10px}.summary-tile strong{font-size:25px}.admin-management-grid{grid-template-columns:1fr;gap:20px}
   .document-fees{grid-template-columns:1fr}.document-fees>div{border-right:0;border-bottom:1px solid var(--line);padding:11px 14px}.document-fees>div:last-child{border-bottom:0}.document-card p,.document-card li{font-size:13px}
 }

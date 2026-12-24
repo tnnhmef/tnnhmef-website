@@ -2,7 +2,6 @@
 const csrf = sessionStorage.getItem('tnnhmef_member_csrf');
 if (!csrf) location.replace('member-login.html');
 const $ = s => document.querySelector(s);
-let directory = [];
 let currentMember = null;
 let currentPayments = [];
 let memberRevision = '';
@@ -58,33 +57,6 @@ async function loadMemberGallery(){
   }catch(e){if(panel)panel.hidden=false;text(host,'p',e.message,'workspace-note');}
 }
 
-async function loadDirectory() {
-  const rows = $('#directoryRows'); rows.replaceChildren();
-  try {
-    const d = await api('/api/member/directory'); directory = d.members;
-    const district = $('#districtFilter');
-    const existing = new Set([...district.options].map(o => o.value));
-    [...new Set(directory.map(m => m.district))].sort().forEach(v => { if (!existing.has(v)) district.add(new Option(v, v)); });
-    renderDirectory();
-  } catch (e) {
-    const tr = rows.insertRow(); const td = tr.insertCell(); td.colSpan = 3; td.textContent = e.message;
-  }
-}
-function renderDirectory() {
-  const query = $('#search').value.trim().toLocaleLowerCase();
-  const district = $('#districtFilter').value;
-  const filtered = directory.filter(m => (!district || m.district === district) && (!query || [m.name, m.memberNumber, m.district].join(' ').toLocaleLowerCase().includes(query)));
-  const rows = $('#directoryRows'); rows.replaceChildren();
-  if (!filtered.length) {
-    const tr = rows.insertRow(); const td = tr.insertCell(); td.colSpan = 3;
-    td.textContent = 'பட்டியலில் காட்ட அனுமதி வழங்கிய உறுப்பினர்கள் இல்லை அல்லது தேடலுக்கு பொருத்தமானவர் இல்லை.';
-    return;
-  }
-  filtered.forEach(m => {
-    const tr = rows.insertRow();
-    [m.memberNumber, m.name, m.district].forEach(v => { const td = tr.insertCell(); td.textContent = v || '—'; });
-  });
-}
 function renderHistory(member, history) {
   const rows = $('#renewalHistoryRows'); rows.replaceChildren();
   const entries = [{ createdAt: member.createdAt, label: 'உறுப்பினர் பதிவு', amount: member.paidAmount, status: member.status }, ...history.map(r => ({ createdAt: r.createdAt, label: '4 மாத அட்டை Renewal', amount: r.amount, status: r.status })), ...(currentPayments || []).map(p => ({ createdAt:p.createdAt, label:p.type === 'monthly_100' ? `மாதாந்திர கட்டணம் ${p.monthKey || ''}` : p.type, amount:p.amount, status:p.status }))];
@@ -127,17 +99,6 @@ function printMemberCard(member){
   w.document.write(`<!doctype html><html lang="ta"><meta charset="utf-8"><title>TN NHMEF ID Card</title><style>@page{size:86mm 54mm;margin:0}*{box-sizing:border-box}body{margin:0;font-family:Arial,sans-serif}.card{width:86mm;height:54mm;padding:4mm 5mm;border:1px solid #b99a53;border-radius:3mm;position:relative;overflow:hidden;color:#132b48;background:linear-gradient(135deg,#fff,#f4f0e5)}header{display:flex;align-items:center;gap:3mm;border-bottom:1px solid #c7aa68;padding-bottom:2mm}header img{width:13mm;height:13mm;object-fit:contain}header strong{font-size:10pt;display:block}header small{font-size:5.5pt}.body{display:flex;gap:3mm;margin-top:3mm}.photo{width:19mm;height:23mm;object-fit:cover;border:1px solid #b99a53}.details{flex:1}.name{font-size:11pt;font-weight:bold;margin-bottom:2mm}.details small{display:block;font-size:6pt;color:#596575;margin-top:1mm}.details b{font-size:8pt}.qr{width:17mm;height:17mm;object-fit:contain}.qrbox{position:absolute;right:5mm;top:20mm;text-align:center;font-size:5pt}.sign{position:absolute;left:5mm;right:5mm;bottom:3mm;display:flex;justify-content:space-between}.sign div{width:35%;border-top:1px solid #65758a;text-align:center;padding-top:1mm;font-size:5.5pt}.id{font-size:8pt;font-weight:bold;color:#9b7730}</style><div class="card"><header><img src="${location.origin}/logo.jpg"><div><strong>தமிழ்நாடு NHM பணியாளர் கூட்டமைப்பு</strong><small>TAMIL NADU NHM EMPLOYEES FEDERATION</small></div></header><div class="body"><img class="photo" src="${member.photoData||location.origin+'/logo.jpg'}"><div class="details"><div class="name">${esc(member.name)}</div><small>உறுப்பினர் எண்</small><b class="id">${esc(member.memberNumber)}</b><small>மாவட்டம்</small><b>${esc(member.district)}</b></div></div><div class="qrbox"><img class="qr" src="${qr}"><div>QR சரிபார்ப்பு</div></div><div class="sign"><div>மாநிலத் தலைவர்</div><div>மாநில பொதுச்செயலாளர்</div></div></div></html>`);w.document.close();setTimeout(()=>w.print(),1200);
 }
 
-async function saveDirectoryVisibility() {
-  const input = $('#directoryVisibility'); const message = $('#directoryVisibilityMsg');
-  input.disabled = true;
-  try {
-    const result = await api('/api/member/directory-visibility', { method: 'POST', body: JSON.stringify({ visible: input.checked }) });
-    message.textContent = result.message;
-    if (currentMember?.cardActive) await loadDirectory();
-  } catch (e) {
-    input.checked = !input.checked; message.textContent = e.message;
-  } finally { input.disabled = false; }
-}
 async function load() {
   if (memberLoading) { memberReloadQueued = true; return; }
   memberLoading = true;
@@ -148,7 +109,7 @@ async function load() {
   const monthlyPanel = $('#monthlyPaymentPanel'); if (monthlyPanel) monthlyPanel.style.display = (Number(member.paidAmount) === 100 && member.status === 'approved' && !data.monthlyAccessActive) ? 'block' : 'none';
   if(data.monthlyPaymentPending && $('#monthlyPayMessage')) { $('#monthlyPayMessage').textContent='இந்த மாதக் கட்டணம் நிர்வாகி சரிபார்ப்பில் உள்ளது. மீண்டும் சமர்ப்பிக்க வேண்டாம்.'; $('#monthlyPayButton').disabled=true; }
   else if ($('#monthlyPayButton')) { $('#monthlyPayButton').disabled=false; if ($('#monthlyPayMessage')) $('#monthlyPayMessage').textContent=''; }
-  ['cardPanel','renewalPanel','directoryPanel'].forEach(id=>{const el=document.getElementById(id);if(el && Number(member.paidAmount)===100) el.style.display='none';});
+  ['cardPanel','renewalPanel'].forEach(id=>{const el=document.getElementById(id);if(el && Number(member.paidAmount)===100) el.style.display='none';});
   const profilePanel = $('#profile')?.closest('.workspace-card'); if(profilePanel && Number(member.paidAmount)===100 && !data.monthlyAccessActive) profilePanel.style.display='none';
   const status = $('#statusBox'); status.className = 'status';
   if (Number(member.paidAmount) === 100 && !data.monthlyAccessActive) { status.classList.add('bad'); status.textContent = 'இந்த மாத ₹100 கட்டணம் நிலுவையில் உள்ளது. கட்டணம் செலுத்தி நிர்வாக ஒப்புதல் பெற்ற பிறகு முழு உறுப்பினர் அணுகல் திறக்கப்படும்.'; }
@@ -173,20 +134,14 @@ async function load() {
   else if (!data.renewalEligible) renewButton.textContent = 'அட்டை காலாவதிக்கு 30 நாட்கள் முன் Renewal செய்யலாம்';
   else renewButton.textContent = 'Renewal கோரிக்கை அனுப்பு – ₹400';
 
-  const visibility = $('#directoryVisibility'); visibility.checked = Boolean(member.directoryVisible); visibility.disabled = member.status !== 'approved';
-  visibility.onchange = saveDirectoryVisibility;
-  $('#directoryVisibilityMsg').textContent = member.directoryVisible ? 'உங்கள் பெயர் உறுப்பினர் பட்டியலில் காட்டப்படும்.' : 'உங்கள் பெயர் உறுப்பினர் பட்டியலில் காட்டப்படாது.';
-
   const notices = $('#notices'); notices.replaceChildren();
   const noticesPanel = $('#noticesPanel');
   const portalBottomGrid = noticesPanel?.closest('.portal-bottom-grid');
   const hasNotices = Array.isArray(data.notices) && data.notices.length > 0;
   if (noticesPanel) noticesPanel.hidden = !hasNotices;
-  if (portalBottomGrid) portalBottomGrid.classList.toggle('single-panel', !hasNotices);
+  if (portalBottomGrid) portalBottomGrid.classList.add('single-panel');
   if (hasNotices) data.notices.forEach(n => { const item = document.createElement('div'); item.className = 'notice-item'; text(item, 'strong', n.title); text(item, 'p', n.body); text(item, 'small', date(n.createdAt)); notices.appendChild(item); });
 
-  if (data.active) await loadDirectory();
-  else { const rows = $('#directoryRows'); rows.replaceChildren(); const tr = rows.insertRow(); const td = tr.insertCell(); td.colSpan = 3; td.textContent = 'செயலில் உள்ள 4 மாத அட்டை கொண்ட உறுப்பினர்கள் மட்டுமே இந்தப் பட்டியலைப் பார்க்க முடியும்.'; }
   renderHistory(member, data.renewalHistory || []);
   await loadMemberGallery();
   updateMemberSyncStatus('இப்போது புதுப்பிக்கப்பட்டது');
@@ -195,8 +150,6 @@ async function load() {
     if (memberReloadQueued) { memberReloadQueued = false; queueMicrotask(() => load().catch(e => showMessage(e.message))); }
   }
 }
-$('#search').addEventListener('input', renderDirectory);
-$('#districtFilter').addEventListener('change', renderDirectory);
 const monthlyForm = $('#monthlyPaymentForm'); if(monthlyForm) monthlyForm.addEventListener('submit', async e=>{e.preventDefault();const button=$('#monthlyPayButton');button.disabled=true;try{const d=await api('/api/member/monthly-payment',{method:'POST',body:JSON.stringify({txn:$('#monthlyTxn').value,monthKey:new Date(Date.now()+330*60*1000).toISOString().slice(0,7)})});$('#monthlyPayMessage').textContent=d.message;monthlyForm.reset();}catch(err){$('#monthlyPayMessage').textContent=err.message;}finally{button.disabled=false;}});
 $('#renewForm').addEventListener('submit', async e => {
   e.preventDefault(); const button = $('#renewButton'); button.disabled = true;
