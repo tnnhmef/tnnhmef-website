@@ -307,10 +307,8 @@ tbody tr:last-child td{border-bottom:0}tbody tr:hover{background:#fafbfc}
 .gallery-public-option input[type=checkbox]{appearance:auto;-webkit-appearance:checkbox;width:18px;height:18px;min-height:18px;flex:0 0 18px;margin:0;padding:0;accent-color:var(--navy);cursor:pointer}
 .gallery-public-option span{display:block;line-height:1.35}
 
-/* Member portal quick navigation */
-.member-quick-nav{display:flex;align-items:center;justify-content:center;gap:6px;flex:1;min-width:0;flex-wrap:wrap}
-.member-quick-nav a{display:inline-flex;align-items:center;justify-content:center;padding:8px 11px;border:1px solid #d9e1e7;border-radius:6px;background:#f7f9fa;color:var(--navy);font-size:12px;font-weight:800;text-align:center;line-height:1.35}
-.member-quick-nav a:hover,.member-quick-nav a:focus-visible{background:var(--navy);color:#fff;border-color:var(--navy)}
-#memberFinancePanel,#noticesPanel,#memberGalleryPanel{scroll-margin-top:18px}
-@media(max-width:900px){.workspace-header-inner{flex-wrap:wrap;padding-block:10px}.member-quick-nav{order:3;flex-basis:100%;justify-content:flex-start}.workspace-tools{margin-left:auto}}
-@media(max-width:520px){.member-quick-nav{display:grid;grid-template-columns:1fr;gap:6px}.member-quick-nav a{justify-content:flex-start;padding:10px 12px}.workspace-header-inner{gap:10px}}
+/* Member portal header navigation */
+.member-header-nav{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-top:10px;padding-bottom:10px;background:#fff;border-bottom:1px solid #e1e6e9}
+.member-header-nav a{display:inline-flex;align-items:center;min-height:38px;padding:8px 13px;background:#f1f4f6;border:1px solid #d8e0e5;color:var(--navy);font-size:12px;font-weight:800;text-decoration:none;border-radius:3px}
+.member-header-nav a:hover,.member-header-nav a:focus{background:#e5edf2;border-color:var(--navy-3);outline-offset:2px}
+@media(max-width:640px){.member-header-nav{gap:6px}.member-header-nav a{flex:1 1 100%;justify-content:center;text-align:center}.workspace-header-inner{gap:10px}.workspace-tools{gap:8px}}

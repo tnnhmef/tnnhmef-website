@@ -38,5 +38,5 @@ async function checkPublicGallery(){
 }
 async function startPublicGallery(){await loadPublicGallery();await checkPublicGallery();}
 startPublicGallery();
-setInterval(checkPublicGallery,10000);
+setInterval(checkPublicGallery,15000);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkPublicGallery();});

@@ -48,23 +48,6 @@ function addField(parent, label, value) {
   const box = document.createElement('div'); box.className = 'kv';
   text(box, 'small', label); text(box, 'strong', value || '—'); parent.appendChild(box);
 }
-async function loadMemberGallery(){
-  const host=$('#memberGalleryAlbums');if(!host)return;
-  const panel=$('#memberGalleryPanel');host.replaceChildren();
-  try{
-    const data=await api('/api/member/gallery');
-    if(panel)panel.hidden=false;
-    if(!data.albums.length){text(host,'p','நிர்வாகம் இன்னும் புகைப்பட ஆல்பங்களை வெளியிடவில்லை.','workspace-note');return;}
-    data.albums.forEach(album=>{
-      const card=document.createElement('article');card.className='member-gallery-album';
-      text(card,'h3',album.title);text(card,'p',`${date(album.eventDate)}${album.district?' • '+album.district:''}`,'gallery-meta');
-      const grid=document.createElement('div');grid.className='member-gallery-photos';
-      album.photos.forEach((src,index)=>{const img=document.createElement('img');img.src=src;img.alt=`${album.title} – ${index+1}`;img.loading='lazy';img.addEventListener('click',()=>{const viewer=document.createElement('div');viewer.className='gallery-lightbox';const full=document.createElement('img');full.src=src;full.alt=img.alt;viewer.appendChild(full);viewer.addEventListener('click',()=>viewer.remove());document.body.appendChild(viewer);});grid.appendChild(img);});
-      card.appendChild(grid);host.appendChild(card);
-    });
-  }catch(e){if(panel)panel.hidden=false;text(host,'p',e.message,'workspace-note');}
-}
-
 function cardStyles(){return `*{box-sizing:border-box}.tn-card{width:86mm;height:54mm;position:relative;overflow:hidden;border:1px solid #d5ad43;border-radius:3mm;background:linear-gradient(145deg,#fff 0%,#f7faff 70%,#e9f1fb 100%);color:#08285e;font-family:Arial,sans-serif;box-shadow:0 3px 14px #102b5020}.tn-card:before{content:"";position:absolute;left:0;right:0;top:0;height:17mm;background:linear-gradient(110deg,#061d52,#0b347f);border-bottom:1.2mm solid #e4b52e}.tn-card:after{content:"";position:absolute;left:0;right:0;bottom:0;height:2mm;background:linear-gradient(90deg,#08245f,#f2c13b,#08245f)}.tn-head{position:absolute;z-index:1;top:2mm;left:4mm;right:3mm;height:13mm;display:flex;align-items:center;gap:2.5mm;color:#fff}.tn-logo{width:12mm;height:12mm;object-fit:contain;background:#fff;border-radius:50%;padding:.4mm}.tn-title-ta{font-weight:800;font-size:8.2pt;line-height:1.25}.tn-title-en{font-weight:800;font-size:6.7pt;color:#ffd33e;margin-top:1mm}.tn-motto{font-size:4.5pt;color:#fff;text-align:center;letter-spacing:.7px;margin-top:.5mm}.tn-photo{position:absolute;left:4mm;top:20mm;width:19mm;height:23mm;object-fit:cover;border:1mm solid #e2b638;border-radius:2mm;background:#eaf3ff}.tn-details{position:absolute;left:26mm;top:20mm;width:39mm}.tn-card-label{font-size:5pt;color:#64748b;margin-top:1mm}.tn-card-name{font-size:9pt;font-weight:800;line-height:1.15;max-height:8mm;overflow:hidden;overflow-wrap:anywhere}.tn-card-id{font-size:8.2pt;font-weight:900;color:#0a2c70;overflow-wrap:anywhere}.tn-card-district{font-size:7.2pt;font-weight:800}.tn-qrbox{position:absolute;right:3mm;top:20mm;width:15mm;text-align:center;font-size:4.3pt;color:#233b63}.tn-qr{width:13mm;height:13mm;object-fit:contain;background:white;padding:.3mm}.tn-signs{position:absolute;left:26mm;right:3mm;bottom:3mm;display:flex;gap:4mm}.tn-sign{width:50%;border-top:.25mm solid #173a76;padding-top:.8mm;text-align:center;font-size:4.6pt;font-weight:700;color:#09285f}.tn-sign em{display:block;font-style:normal;font-size:3.8pt;font-weight:500;color:#50617c}.tn-card-tag{position:absolute;left:4mm;bottom:3.3mm;font-size:4.5pt;font-weight:800;color:#a77a0b;letter-spacing:.4px}`}
 function cardMarkup(member){
   const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -86,27 +69,13 @@ function printMemberCard(member){
   const button=w.document.getElementById('printNow');if(button)button.addEventListener('click',()=>{w.focus();w.print();});
 }
 
-async function loadMemberFinanceSummary(){
-  const panel=$('#memberFinancePanel'); if(!panel) return;
-  try {
-    const data=await api('/api/member/finance-summary');
-    const money=v=>'₹'+Number(v||0).toLocaleString('en-IN',{maximumFractionDigits:2});
-    $('#memberFinanceIncome').textContent=money(data.incomeTotal);
-    $('#memberFinanceExpense').textContent=money(data.expenseTotal);
-    $('#memberFinanceBalance').textContent=money(data.balance);
-    $('#memberFinanceUpdated').textContent='கடைசியாகப் புதுப்பிக்கப்பட்டது: '+new Date(data.asOf).toLocaleString('ta-IN');
-  } catch(err) {
-    $('#memberFinanceUpdated').textContent=err.message || 'நிதி விவரங்களை இப்போது ஏற்ற முடியவில்லை.';
-  }
-}
-
 async function load() {
   if (memberLoading) { memberReloadQueued = true; return; }
   memberLoading = true;
   try {
   const data = await api('/api/member/me');
   memberRevision = data.revision || memberRevision;
-  const member = data.member; currentMember = member;
+  const member = data.member; currentMember = member; 
   const monthlyPanel = $('#monthlyPaymentPanel'); if (monthlyPanel) monthlyPanel.style.display = 'none';
   if(data.monthlyPaymentPending && $('#monthlyPayMessage')) { $('#monthlyPayMessage').textContent='இந்த மாதக் கட்டணம் நிர்வாகி சரிபார்ப்பில் உள்ளது. மீண்டும் சமர்ப்பிக்க வேண்டாம்.'; $('#monthlyPayButton').disabled=true; }
   else if ($('#monthlyPayButton')) { $('#monthlyPayButton').disabled=false; if ($('#monthlyPayMessage')) $('#monthlyPayMessage').textContent=''; }
@@ -127,7 +96,6 @@ async function load() {
   addField(profile, 'அட்டை செல்லுபடியாகும் நாள்', date(member.cardExpiresAt));
   addField(profile, 'நல நிதி செல்லுபடியாகும் நாள்', date(data.welfareExpiresAt));
   renderCard(member, data.active);
-  await loadMemberFinanceSummary();
 
   const renewButton = $('#renewButton');
   renewButton.disabled = Boolean(data.pendingRenewal || member.status !== 'approved' || !member.memberNumber || data.active);
@@ -147,11 +115,10 @@ async function load() {
   const noticesPanel = $('#noticesPanel');
   const portalBottomGrid = noticesPanel?.closest('.portal-bottom-grid');
   const hasNotices = Array.isArray(data.notices) && data.notices.length > 0;
-  if (noticesPanel) noticesPanel.hidden = false;
+  if (noticesPanel) noticesPanel.hidden = !hasNotices;
   if (portalBottomGrid) portalBottomGrid.classList.add('single-panel');
   if (hasNotices) data.notices.forEach(n => { const item = document.createElement('div'); item.className = 'notice-item'; text(item, 'strong', n.title); text(item, 'p', n.body); text(item, 'small', date(n.createdAt)); notices.appendChild(item); });
-  else text(notices, 'p', 'தற்போது அறிவிப்புகள் எதுவும் இல்லை.', 'workspace-note');
-  await loadMemberGallery();
+
   updateMemberSyncStatus('இப்போது புதுப்பிக்கப்பட்டது');
   } finally {
     memberLoading = false;
@@ -185,13 +152,7 @@ async function checkMemberUpdates() {
     } else updateMemberSyncStatus('Live');
   } catch (e) {
     if (e.message && !/Session/.test(e.message)) updateMemberSyncStatus('இணைப்பு சரிபார்க்கப்படுகிறது');
-  } finally {
-    memberSyncBusy = false;
-    if (memberReloadQueued && !memberLoading && document.visibilityState === 'visible') {
-      memberReloadQueued = false;
-      load().catch(e => showMessage(e.message));
-    }
-  }
+  } finally { memberSyncBusy = false; }
 }
 load().catch(e => showMessage(e.message));
 // Server-Sent Events deliver cross-session changes immediately. The 12-second
@@ -201,13 +162,12 @@ liveUpdates.onmessage = event => {
   if (document.visibilityState !== 'visible') return;
   try {
     const update = JSON.parse(event.data);
-    if (update.revision && memberRevision && update.revision !== memberRevision) {
+    if (update.revision && memberRevision && update.revision !== memberRevision && !memberSyncBusy && !memberLoading) {
       updateMemberSyncStatus('புதிய தகவல் கிடைத்தது');
-      if (memberLoading || memberSyncBusy) memberReloadQueued = true;
-      else load().catch(e => showMessage(e.message));
+      load().catch(e => showMessage(e.message));
     }
   } catch { /* Ignore malformed keep-alive or stale events. */ }
 };
 liveUpdates.onerror = () => updateMemberSyncStatus('Live இணைப்பு மீண்டும் முயற்சிக்கப்படுகிறது');
-setInterval(checkMemberUpdates, 10000);
+setInterval(checkMemberUpdates, 12000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkMemberUpdates(); });

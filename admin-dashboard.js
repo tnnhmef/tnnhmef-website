@@ -28,9 +28,7 @@ async function api(url, options = {}) {
   if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) && !/\/logout(?:\?|$)/.test(url)) {
     clearTimeout(window.__tnnhmefAdminRefreshTimer);
     window.__tnnhmefAdminRefreshTimer = setTimeout(() => {
-      if (document.visibilityState !== 'visible') return;
-      if (dashboardLoading) dashboardReloadQueued = true;
-      else load().catch(e => msg(e.message));
+      if (document.visibilityState === 'visible') load().catch(e => msg(e.message));
     }, 0);
   }
   return data;
@@ -163,20 +161,13 @@ async function checkDashboardUpdates() {
     const state = await api('/api/admin/revision');
     if (state.revision && dashboardRevision && state.revision !== dashboardRevision) {
       updateDashboardSyncStatus('புதிய தகவல் கிடைத்தது');
-      if (dashboardLoading) dashboardReloadQueued = true;
-      else await load();
+      await load();
     } else {
       updateDashboardSyncStatus('Live');
     }
   } catch (e) {
     if (e.message && !/Session/.test(e.message)) updateDashboardSyncStatus('இணைப்பு சரிபார்க்கப்படுகிறது');
-  } finally {
-    dashboardSyncBusy = false;
-    if (dashboardReloadQueued && !dashboardLoading && document.visibilityState === 'visible') {
-      dashboardReloadQueued = false;
-      load().catch(e => msg(e.message));
-    }
-  }
+  } finally { dashboardSyncBusy = false; }
 }
 load().catch(e=>msg(e.message));
 // Server-Sent Events deliver cross-session changes immediately. The 12-second
@@ -186,15 +177,14 @@ liveUpdates.onmessage = event => {
   if (document.visibilityState !== 'visible') return;
   try {
     const update = JSON.parse(event.data);
-    if (update.revision && dashboardRevision && update.revision !== dashboardRevision) {
+    if (update.revision && dashboardRevision && update.revision !== dashboardRevision && !dashboardSyncBusy && !dashboardLoading) {
       updateDashboardSyncStatus('புதிய தகவல் கிடைத்தது');
-      if (dashboardLoading || dashboardSyncBusy) dashboardReloadQueued = true;
-      else load().catch(e => msg(e.message));
+      load().catch(e => msg(e.message));
     }
   } catch { /* Ignore malformed keep-alive or stale events. */ }
 };
 liveUpdates.onerror = () => updateDashboardSyncStatus('Live இணைப்பு மீண்டும் முயற்சிக்கப்படுகிறது');
-setInterval(checkDashboardUpdates, 10000);
+setInterval(checkDashboardUpdates, 12000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkDashboardUpdates(); });
 
 const officerLevel=$('#officerLevel');const officerDistrictField=$('#officerDistrictField');if(officerLevel){officerLevel.addEventListener('change',()=>{officerDistrictField.style.display=officerLevel.value==='district'?'block':'none';});fetch('/api/districts').then(r=>r.json()).then(d=>d.districts.forEach(x=>$('#officerDistrict').add(new Option(x,x)))).catch(()=>{});$('#officerForm').addEventListener('submit',async e=>{e.preventDefault();const button=$('#officerSubmit');button.disabled=true;try{await api('/api/admin/office-bearers',{method:'POST',body:JSON.stringify({name:$('#officerName').value,position:$('#officerPosition').value,phone:$('#officerPhone').value,level:officerLevel.value,district:$('#officerDistrict').value})});$('#officerForm').reset();officerDistrictField.style.display='none';msg('நிர்வாகி விவரம் சேர்க்கப்பட்டது.',true);await load();}catch(err){msg(err.message);}finally{button.disabled=false;}});}
