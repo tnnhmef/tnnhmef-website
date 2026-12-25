@@ -8,8 +8,7 @@ const api = async (url, options = {}) => {
 };
 let selectedPlan = '';
 const planDetails = {
-  registration: { amount: 100, label: '₹100 மாதாந்திர உறுப்பினர்', card: false },
-  registration_card: { amount: 500, label: 'நலநிதி + 4 மாத உறுப்பினர் அட்டை', card: true }
+  new_member_100: { amount: 100, label: 'புதிய உறுப்பினர் பதிவு + உறுப்பினர் அட்டை', card: true }
 };
 function setStep(active) {
   ['step1','step2','step3'].forEach((id,i) => $('#'+id).classList.toggle('active', i === active-1));
@@ -44,7 +43,7 @@ $('#joinForm').addEventListener('submit', async e => {
   delete data.confirmPassword; data.membershipPlan=selectedPlan;
   delete data.memberPhoto;
   const photoFile = $('#memberPhoto')?.files?.[0];
-  if (selectedPlan === 'registration_card' && !photoFile) { message.textContent='₹500 உறுப்பினர் அட்டைக்குப் புகைப்படம் அவசியம்.'; message.style.color='#a32929'; return; }
+  if (selectedPlan === 'new_member_100' && !photoFile) { message.textContent='புதிய உறுப்பினர் அடையாள அட்டைக்குப் புகைப்படம் அவசியம்.'; message.style.color='#a32929'; return; }
   if (photoFile) {
     try { data.photoData = await compressMemberPhoto(photoFile); }
     catch (err) { message.textContent=err.message; message.style.color='#a32929'; return; }

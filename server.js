@@ -154,7 +154,7 @@ function readBody(req) {
 }
 function clean(v, max = 250) { return String(v ?? '').trim().slice(0, max); }
 function safeMember(m) {
-  return { id: m.id, memberNumber: m.memberNumber, name: m.name, fatherName: m.fatherName || '', dateOfBirth: m.dateOfBirth || '', gender: m.gender || '', address: m.address || '', phone: m.phone, district: m.district, workplace: m.workplace, role: m.role, email: m.email, status: m.status, paidAmount: m.paidAmount, directoryVisible: m.directoryVisible === true, createdAt: m.createdAt, approvedAt: m.approvedAt, cardIssuedAt: m.cardIssuedAt, cardExpiresAt: m.cardExpiresAt, cardActive: Boolean(m.status === 'approved' && m.cardExpiresAt && new Date(m.cardExpiresAt).getTime() > Date.now()) };
+  return { id: m.id, memberNumber: m.memberNumber, name: m.name, fatherName: m.fatherName || '', dateOfBirth: m.dateOfBirth || '', gender: m.gender || '', address: m.address || '', phone: m.phone, district: m.district, workplace: m.workplace, role: m.role, email: m.email, status: m.status, paidAmount: m.paidAmount, directoryVisible: m.directoryVisible === true, createdAt: m.createdAt, approvedAt: m.approvedAt, cardIssuedAt: m.cardIssuedAt, cardExpiresAt: m.cardExpiresAt, welfareFundExpiresAt: m.welfareFundExpiresAt || null, cardActive: Boolean(m.status === 'approved' && m.cardExpiresAt && new Date(m.cardExpiresAt).getTime() > Date.now()) };
 }
 function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
   return new Promise((resolve, reject) => crypto.scrypt(password, salt, 64, (err, key) => err ? reject(err) : resolve({ salt, hash: key.toString('hex') })));
@@ -273,7 +273,7 @@ async function api(req, res, pathname) {
   const verifyMatch = pathname.match(/^\/api\/verify\/((?:TNHMEF|TNNHMEF)\d+)$/i);
   if (req.method === 'GET' && verifyMatch) {
     const member = store.members.find(m => String(m.memberNumber || '').toUpperCase() === verifyMatch[1].toUpperCase());
-    if (!member || member.status !== 'approved' || Number(member.paidAmount) !== 500 || !member.cardExpiresAt) return fail(res, 404, 'இந்த உறுப்பினர் அட்டை சரிபார்க்கப்படவில்லை.');
+    if (!member || member.status !== 'approved' || !member.memberNumber || !member.cardExpiresAt) return fail(res, 404, 'இந்த உறுப்பினர் அட்டை சரிபார்க்கப்படவில்லை.');
     const active = new Date(member.cardExpiresAt).getTime() > Date.now();
     return json(res, 200, { ok:true, memberNumber:member.memberNumber, name:member.name, district:member.district, active });
   }
@@ -284,10 +284,11 @@ async function api(req, res, pathname) {
     const b = await readBody(req);
     const name = clean(b.name, 100), phone = clean(b.phone, 10), district = clean(b.district, 60), workplace = clean(b.workplace, 150);
     const role = clean(b.role, 100), email = clean(b.email, 120), fatherName = clean(b.fatherName, 100), dateOfBirth = clean(b.dateOfBirth, 20), gender = clean(b.gender, 20), address = clean(b.address, 300), txn = clean(b.txn, 100), notes = clean(b.notes, 600), password = String(b.password || ''), photoData = typeof b.photoData === 'string' ? b.photoData : '';
-    const plans = { registration: 100, registration_card: 500 };
+    const plans = { new_member_100: 100, registration: 100, registration_card: 500 };
+    // New applications use the one-time ₹100 registration workflow. Legacy plans remain readable.
     const membershipPlan = clean(b.membershipPlan, 40);
     const paidAmount = plans[membershipPlan];
-    if (paidAmount === 500 && !photoData) return fail(res, 400, '₹500 உறுப்பினர் அட்டைக்குப் புகைப்படம் அவசியம்.');
+    if ((membershipPlan === 'new_member_100' || paidAmount === 500) && !photoData) return fail(res, 400, 'உறுப்பினர் அடையாள அட்டைக்குப் புகைப்படம் அவசியம்.');
     const directoryVisible = b.directoryConsent === 'yes';
     if (!name || !validPhone(phone) || !districts.includes(district) || !workplace || !paidAmount || password.length < 8 || password.length > 128) return fail(res, 400, 'அனைத்து கட்டாய விவரங்களையும் சரியாக நிரப்பவும். கடவுச்சொல் குறைந்தது 8 எழுத்துகள் இருக்க வேண்டும்.');
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail(res, 400, 'கடவுச்சொல் மீட்டெடுக்க சரியான மின்னஞ்சல் முகவரியை கட்டாயம் உள்ளிடவும்.');
@@ -307,9 +308,9 @@ async function api(req, res, pathname) {
     const pass = await hashPassword(password);
     const member = { id: crypto.randomUUID(), memberNumber: null, name, fatherName, dateOfBirth, gender, address, phone, district, workplace, role, email, membershipPlan, paidAmount, transactionId: txn, directoryVisible, notes, passwordSalt: pass.salt, passwordHash: pass.hash, photoData, status: 'pending', createdAt: new Date().toISOString(), approvedAt: null, cardIssuedAt: null, cardExpiresAt: null };
     store.members.push(member);
-    store.payments.push({ id: crypto.randomUUID(), memberId: member.id, type: membershipPlan === 'registration' ? 'monthly_100' : 'initial_500', monthKey: membershipPlan === 'registration' ? new Date(Date.now() + 330*60*1000).toISOString().slice(0,7) : null, amount: paidAmount, transactionId: txn, status: 'pending', createdAt: member.createdAt, approvedAt: null });
+    store.payments.push({ id: crypto.randomUUID(), memberId: member.id, type: membershipPlan === 'new_member_100' ? 'new_member_100' : membershipPlan === 'registration' ? 'monthly_100' : 'initial_500', monthKey: membershipPlan === 'registration' ? new Date(Date.now() + 330*60*1000).toISOString().slice(0,7) : null, amount: paidAmount, transactionId: txn, status: 'pending', createdAt: member.createdAt, approvedAt: null });
     await persist();
-    return json(res, 201, { ok: true, message: 'உங்கள் விண்ணப்பம் பெறப்பட்டது. பதிவு செய்த மொபைல் எண் மற்றும் கடவுச்சொல் மூலம் Member Login செய்யலாம். ₹500 விண்ணப்பத்திற்கு நிர்வாக ஒப்புதல் பெற்ற பிறகே Member ID மற்றும் அட்டை வழங்கப்படும்.', reference: 'TNH-' + member.id.slice(0, 8).toUpperCase() });
+    return json(res, 201, { ok: true, message: 'உங்கள் விண்ணப்பம் பெறப்பட்டது. பதிவு செய்த மொபைல் எண் மற்றும் கடவுச்சொல் மூலம் Member Login செய்யலாம். ₹100 பதிவு கட்டணத்தை நிர்வாகம் Approve செய்த பிறகு Member ID மற்றும் மாதாந்திர உறுப்பினர் அட்டை வழங்கப்படும்.', reference: 'TNH-' + member.id.slice(0, 8).toUpperCase() });
   }
 
   if (req.method === 'POST' && pathname === '/api/member/recovery/request') {
@@ -432,6 +433,9 @@ async function api(req, res, pathname) {
     if (!member) return fail(res, 404, 'உறுப்பினர் பதிவு கிடைக்கவில்லை.');
     const safe = { ...safeMember(member), photoData: member.photoData || null };
     const pendingRenewal = store.renewals.some(r => r.memberId === member.id && r.status === 'pending');
+    const pendingWelfare = store.payments.some(p => p.memberId === member.id && p.type === 'welfare_500' && p.status === 'pending');
+    const welfareExpiresAt = member.welfareFundExpiresAt || (Number(member.paidAmount) === 500 ? member.cardExpiresAt || null : null);
+    const welfareRenewalEligible = !welfareExpiresAt || new Date(welfareExpiresAt).getTime() <= Date.now();
     const expiresAt = member.cardExpiresAt ? new Date(member.cardExpiresAt).getTime() : 0;
     const renewalEligible = !expiresAt || expiresAt <= Date.now() + 30 * 24 * 60 * 60 * 1000;
     const currentMonthKey = new Date(Date.now() + 330*60*1000).toISOString().slice(0,7);
@@ -439,8 +443,8 @@ async function api(req, res, pathname) {
     const monthlyAccessActive = Number(member.paidAmount) !== 100 || monthlyPaidCurrent;
     const monthlyPaymentPending = Number(member.paidAmount) === 100 && store.payments.some(p => p.memberId === member.id && p.monthKey === currentMonthKey && p.status === 'pending');
     const paymentHistory = store.payments.filter(p => p.memberId === member.id).sort((a,b) => b.createdAt.localeCompare(a.createdAt)).map(p => ({ amount:p.amount, transactionId:p.transactionId, status:p.status, type:p.type, monthKey:p.monthKey || null, createdAt:p.createdAt, approvedAt:p.approvedAt || null }));
-    const renewalHistory = store.renewals.filter(r => r.memberId === member.id).sort((a,b) => b.createdAt.localeCompare(a.createdAt)).map(r => ({ amount:r.amount, transactionId:r.transactionId, status:r.status, createdAt:r.createdAt, approvedAt:r.approvedAt || null }));
-    return json(res, 200, { ok: true, revision:store.updatedAt || '', member: safe, active: safe.cardActive, notices: uniqueNotices(store.notices).map(publicNotice), pendingRenewal, renewalEligible, renewalHistory, paymentHistory, monthlyAccessActive, monthlyPaymentPending, currentMonthKey });
+    const renewalHistory = store.renewals.filter(r => r.memberId === member.id).sort((a,b) => b.createdAt.localeCompare(a.createdAt)).map(r => ({ amount:r.amount, transactionId:r.transactionId, status:r.status, type:r.type || null, createdAt:r.createdAt, approvedAt:r.approvedAt || null }));
+    return json(res, 200, { ok: true, revision:store.updatedAt || '', member: safe, active: safe.cardActive, welfareExpiresAt, welfareRenewalEligible, pendingWelfare, notices: uniqueNotices(store.notices).map(publicNotice), pendingRenewal, renewalEligible, renewalHistory, paymentHistory, monthlyAccessActive, monthlyPaymentPending, currentMonthKey });
   }
   if (req.method === 'GET' && pathname === '/api/member/gallery') {
     const session = requireSession(req, res, 'member'); if (!session) return;
@@ -479,12 +483,25 @@ async function api(req, res, pathname) {
     const b = await readBody(req); const txn = clean(b.txn, 100);
     if (!txn) return fail(res, 400, 'UPI Transaction ID அவசியம்.');
     const activeExpiry = member.cardExpiresAt ? new Date(member.cardExpiresAt).getTime() : 0;
-    if (activeExpiry > Date.now() + 30 * 24 * 60 * 60 * 1000) return fail(res, 409, `உங்கள் அட்டை ${new Date(activeExpiry).toLocaleDateString('ta-IN')} வரை செல்லுபடியாக உள்ளது. முடிவதற்கு 30 நாட்கள் முன்பே Renewal செய்யலாம்.`);
+    if (activeExpiry > Date.now()) return fail(res, 409, `உங்கள் உறுப்பினர் அட்டை ${new Date(activeExpiry).toLocaleDateString('ta-IN')} வரை செல்லுபடியாக உள்ளது. காலாவதியான பிறகு மாத Renewal செய்யலாம்.`);
     if (store.members.some(m => m.transactionId === txn) || store.renewals.some(r => r.transactionId === txn) || store.payments.some(p => p.transactionId === txn)) return fail(res, 409, 'இந்த Transaction ID ஏற்கனவே பயன்படுத்தப்பட்டுள்ளது.');
     if (store.renewals.some(r => r.memberId === member.id && r.status === 'pending')) return fail(res, 409, 'ஏற்கனவே ஒரு Renewal கோரிக்கை நிலுவையில் உள்ளது.');
-    const renewal = { id: crypto.randomUUID(), memberId: member.id, transactionId: txn, amount: member.memberNumber ? 400 : 500, type: member.memberNumber ? 'renewal_400' : 'initial_500', status: 'pending', createdAt: new Date().toISOString() };
+    const renewal = { id: crypto.randomUUID(), memberId: member.id, transactionId: txn, amount: 100, type: 'card_monthly_100', status: 'pending', createdAt: new Date().toISOString() };
     store.renewals.push(renewal); await persist();
     return json(res, 201, { ok: true, message: 'Renewal கோரிக்கை நிர்வாகி சரிபார்ப்பிற்காக அனுப்பப்பட்டது.' });
+  }
+
+  if (req.method === 'POST' && pathname === '/api/member/welfare-payment') {
+    const session = requireSession(req, res, 'member'); if (!session) return;
+    const member = store.members.find(m => m.id === session.userId);
+    if (!member || member.status !== 'approved' || !member.memberNumber) return fail(res, 403, 'Admin Approve செய்யப்பட்ட உறுப்பினர் மட்டுமே நல நிதி செலுத்த முடியும்.');
+    const b = await readBody(req); const txn = clean(b.txn, 100);
+    if (!txn) return fail(res, 400, 'UPI Transaction ID அவசியம்.');
+    if (store.payments.some(p => p.transactionId === txn) || store.members.some(m => m.transactionId === txn) || store.renewals.some(r => r.transactionId === txn)) return fail(res, 409, 'இந்த Transaction ID ஏற்கனவே பயன்படுத்தப்பட்டுள்ளது.');
+    if (store.payments.some(p => p.memberId === member.id && p.type === 'welfare_500' && p.status === 'pending')) return fail(res, 409, 'நல நிதி கட்டணம் ஏற்கனவே Admin ஒப்புதலுக்காக நிலுவையில் உள்ளது.');
+    if (member.welfareFundExpiresAt && new Date(member.welfareFundExpiresAt).getTime() > Date.now()) return fail(res, 409, `உங்கள் நல நிதி ${new Date(member.welfareFundExpiresAt).toLocaleDateString('ta-IN')} வரை செல்லுபடியாக உள்ளது.`);
+    store.payments.push({ id:crypto.randomUUID(), memberId:member.id, type:'welfare_500', amount:500, transactionId:txn, status:'pending', createdAt:new Date().toISOString(), approvedAt:null });
+    await persist(); return json(res, 201, {ok:true,message:'₹500 நல நிதி கோரிக்கை Admin ஒப்புதலுக்கு அனுப்பப்பட்டது.'});
   }
 
   if (req.method === 'POST' && pathname === '/api/member/monthly-payment') {
@@ -510,6 +527,15 @@ async function api(req, res, pathname) {
     if (!paymentMember || paymentMember.status === 'rejected') return fail(res, 409, 'நிராகரிக்கப்பட்ட விண்ணப்பத்தின் கட்டணத்தை Approve செய்ய முடியாது.');
     payment.status = monthlyPaymentAction[2] === 'approve' ? 'approved' : 'rejected';
     payment.approvedAt = payment.status === 'approved' ? new Date().toISOString() : null;
+    if (payment.status === 'approved' && payment.type === 'welfare_500') {
+      const welfareMember = store.members.find(m => m.id === payment.memberId);
+      if (!welfareMember || welfareMember.status !== 'approved' || !welfareMember.memberNumber) return fail(res, 409, 'உறுப்பினர் அங்கீகாரம் / Member ID சரிபார்க்கப்படவில்லை.');
+      const legacyWelfareExpiry = Number(welfareMember.paidAmount) === 500 ? welfareMember.cardExpiresAt : null;
+      const oldWelfareExpiry = welfareMember.welfareFundExpiresAt ? new Date(welfareMember.welfareFundExpiresAt) : legacyWelfareExpiry ? new Date(legacyWelfareExpiry) : new Date();
+      const welfareStart = oldWelfareExpiry > new Date() ? oldWelfareExpiry : new Date();
+      welfareMember.welfareFundExpiresAt = addCalendarMonths(welfareStart, 4).toISOString();
+      welfareMember.welfareFundApprovedAt = payment.approvedAt;
+    }
     payment.rejectedAt = payment.status === 'rejected' ? new Date().toISOString() : null;
     await persist(); return json(res, 200, { ok:true, message: payment.status === 'approved' ? 'கட்டணம் அங்கீகரிக்கப்பட்டது.' : 'கட்டணம் நிராகரிக்கப்பட்டது.' });
   }
@@ -716,19 +742,21 @@ async function api(req, res, pathname) {
     if (approveMatch[2] === 'reject') {
       if (member.status !== 'pending') return fail(res, 409, 'இந்த விண்ணப்பம் ஏற்கனவே பரிசீலிக்கப்பட்டுள்ளது.');
       member.status = 'rejected';
-      const pendingInitialPayment = store.payments.find(p => p.memberId === member.id && ['monthly_100','initial_500'].includes(p.type) && p.status === 'pending');
+      const pendingInitialPayment = store.payments.find(p => p.memberId === member.id && ['new_member_100','monthly_100','initial_500'].includes(p.type) && p.status === 'pending');
       if (pendingInitialPayment) { pendingInitialPayment.status = 'rejected'; pendingInitialPayment.rejectedAt = new Date().toISOString(); }
       await persist(); return json(res, 200, { ok:true, message:'விண்ணப்பமும் நிலுவையிலிருந்த ஆரம்பக் கட்டணமும் நிராகரிக்கப்பட்டது.' });
     }
     if (member.status !== 'pending') return fail(res, 409, 'இந்த விண்ணப்பம் ஏற்கனவே பரிசீலிக்கப்பட்டுள்ளது.');
-    const expectedPaymentType = Number(member.paidAmount) === 100 ? 'monthly_100' : Number(member.paidAmount) === 500 ? 'initial_500' : '';
-    const initialPayment = store.payments.find(p => p.memberId === member.id && ['monthly_100','initial_500'].includes(p.type));
+    const isNew100 = member.membershipPlan === 'new_member_100';
+    const expectedPaymentType = isNew100 ? 'new_member_100' : Number(member.paidAmount) === 100 ? 'monthly_100' : Number(member.paidAmount) === 500 ? 'initial_500' : '';
+    const initialPayment = store.payments.find(p => p.memberId === member.id && ['new_member_100','monthly_100','initial_500'].includes(p.type));
     if (!expectedPaymentType || !initialPayment || initialPayment.type !== expectedPaymentType || Number(initialPayment.amount) !== Number(member.paidAmount) || initialPayment.status !== 'approved') return fail(res, 409, 'முதலில் சரியான ஆரம்பக் கட்டணம் வங்கியில் வந்ததைச் சரிபார்த்து Payments பகுதியில் Approve செய்யவும்.');
     member.status = 'approved'; member.approvedAt = new Date().toISOString();
-    if (Number(member.paidAmount) === 500 && !member.memberNumber) member.memberNumber = generateMemberNumber();
+    if ((isNew100 || Number(member.paidAmount) === 500) && !member.memberNumber) member.memberNumber = generateMemberNumber();
+    if (isNew100) { member.cardIssuedAt = member.approvedAt; member.cardExpiresAt = addCalendarMonths(new Date(member.approvedAt), 1).toISOString(); member.membershipPlan = 'new_member_100'; }
     if (Number(member.paidAmount) === 500) { member.cardIssuedAt = member.approvedAt; member.cardExpiresAt = addCalendarMonths(new Date(member.approvedAt), 4).toISOString(); }
     await persist();
-    return json(res, 200, { ok:true, message: member.paidAmount === 500 ? 'உறுப்பினர் அங்கீகரிக்கப்பட்டு Member ID மற்றும் 4 மாத அட்டை வழங்கப்பட்டது.' : '₹100 மாதாந்திர உறுப்பினர் பதிவு அங்கீகரிக்கப்பட்டது.' });
+    return json(res, 200, { ok:true, message: (isNew100 || Number(member.paidAmount) === 500) ? 'உறுப்பினர் அங்கீகரிக்கப்பட்டு Member ID மற்றும் உறுப்பினர் அட்டை வழங்கப்பட்டது.' : '₹100 மாதாந்திர உறுப்பினர் பதிவு அங்கீகரிக்கப்பட்டது.' });
   }
 
   const renewalMatch = pathname.match(/^\/api\/admin\/renewals\/([a-f0-9-]+)\/(approve|reject)$/i);
@@ -741,17 +769,9 @@ async function api(req, res, pathname) {
     else {
       const now = new Date(); const oldExpiry = member.cardExpiresAt ? new Date(member.cardExpiresAt) : now;
       const start = oldExpiry > now ? oldExpiry : now;
-      if (!member.memberNumber) {
-        if (Number(renewal.amount) !== 500 || renewal.type !== 'initial_500') return fail(res, 409, 'முதல் 4 மாத அட்டைக்கான ₹500 ஒப்புதல் விவரம் சரிபார்க்கப்படவில்லை.');
-        member.paidAmount = 500;
-        member.membershipPlan = 'registration_card';
-        member.memberNumber = generateMemberNumber();
-      } else if (Number(renewal.amount) !== 400 || renewal.type !== 'renewal_400') {
-        return fail(res, 409, 'Renewal தொகை அல்லது வகை சரியாக இல்லை.');
-      }
+      if (renewal.type !== 'card_monthly_100' || Number(renewal.amount) !== 100 || !member.memberNumber) return fail(res, 409, 'மாதாந்திர உறுப்பினர் அட்டை Renewal தொகை / வகை சரிபார்க்கப்படவில்லை.');
       member.cardIssuedAt = member.cardIssuedAt || now.toISOString();
-      member.cardExpiresAt = addCalendarMonths(start, 4).toISOString();
-      member.welfareFundApprovedAt = now.toISOString();
+      member.cardExpiresAt = addCalendarMonths(start, 1).toISOString();
       renewal.status = 'approved'; renewal.approvedAt = now.toISOString();
     }
     await persist();
@@ -759,7 +779,7 @@ async function api(req, res, pathname) {
       const linkedPayment = store.payments.find(p => p.memberId === member.id && p.transactionId === renewal.transactionId);
       if (linkedPayment) { linkedPayment.status = 'approved'; linkedPayment.approvedAt = new Date().toISOString(); }
       await persist();
-      return json(res, 200, { ok:true, message: member.memberNumber ? '4 மாத உறுப்பினர் அட்டை Renewal செய்யப்பட்டது.' : '₹500 நலநிதி ஒப்புதல் பெற்றது. Member ID மற்றும் 4 மாத அட்டை வழங்கப்பட்டது.' });
+      return json(res, 200, { ok:true, message: '₹100 உறுப்பினர் அட்டை ஒரு மாதத்திற்கு Renewal செய்யப்பட்டது.' });
     }
     return json(res, 200, { ok:true, message: 'Renewal கோரிக்கை நிராகரிக்கப்பட்டது.' });
   }
