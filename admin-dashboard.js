@@ -7,7 +7,17 @@ async function api(url, options = {}) {
   const r = await fetch(url, { credentials:'same-origin', ...options, headers:{ 'Content-Type':'application/json', 'X-CSRF-Token':csrf, ...(options.headers || {}) } });
   let data; try { data = await r.json(); } catch { data = {}; }
   if (r.status === 401) { sessionStorage.removeItem('tnnhmef_admin_csrf'); location.replace('admin-login.html'); throw new Error('Session முடிந்தது. மீண்டும் Login செய்யவும்.'); }
-  if (!r.ok) throw new Error(data.message || 'செயல்பாடு தோல்வியடைந்தது.'); return data;
+  if (!r.ok) throw new Error(data.message || 'செயல்பாடு தோல்வியடைந்தது.');
+  const method = String(options.method || 'GET').toUpperCase();
+  // Any successful write refreshes the complete Admin view (members, payments,
+  // notices, gallery and finance) without requiring a manual browser refresh.
+  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) && !/\/logout(?:\?|$)/.test(url)) {
+    clearTimeout(window.__tnnhmefAdminRefreshTimer);
+    window.__tnnhmefAdminRefreshTimer = setTimeout(() => {
+      if (document.visibilityState === 'visible') load().catch(e => msg(e.message));
+    }, 0);
+  }
+  return data;
 }
 function cell(row, tag, text) { const e = document.createElement(tag); e.textContent = text ?? ''; row.appendChild(e); return e; }
 function date(v) { return v ? new Date(v).toLocaleDateString('ta-IN') : '—'; }
@@ -40,6 +50,11 @@ function exportCsv() {
   const a = document.createElement('a'); a.href=url; a.download='TN_NHMEF_Members.csv'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
 }
 function btn(parent, label, className, action) { const b = document.createElement('button'); b.className = 'btn ' + className; b.textContent = label; b.addEventListener('click', action); parent.appendChild(b); return b; }
+async function refreshDashboardAfterNoticeChange() {
+  while (dashboardLoading) await new Promise(resolve => setTimeout(resolve, 50));
+  await load();
+}
+
 async function load() {
   if (dashboardLoading) { dashboardReloadQueued = true; return; }
   dashboardLoading = true;
@@ -72,7 +87,7 @@ async function load() {
   const activeItems=(data.notices||[]).filter(n=>n.archived!==true), archivedItems=(data.notices||[]).filter(n=>n.archived===true);
   if(!activeItems.length){const empty=document.createElement('div');empty.className='empty';empty.textContent='வெளியிடப்பட்ட அறிவிப்புகள் இல்லை.';notices.appendChild(empty);}
   if(!archivedItems.length){const empty=document.createElement('div');empty.className='empty';empty.textContent='Archive அறிவிப்புகள் இல்லை.';archivedNotices.appendChild(empty);}
-  const renderNotice=(n,host,isArchived)=>{const item=document.createElement('div');item.className='notice-item';const title=document.createElement('strong');title.textContent=n.title;item.appendChild(title);const body=document.createElement('p');body.textContent=n.body;body.style.whiteSpace='pre-wrap';item.appendChild(body);const small=document.createElement('small');small.className='muted';small.textContent=(isArchived?'Archive: ':'வெளியிட்ட நாள்: ')+date(isArchived?n.archivedAt:n.createdAt)+(n.updatedAt?' • திருத்தம்: '+date(n.updatedAt):'');item.appendChild(small);if(!isArchived)btn(item,'Edit','secondary',()=>{editingNoticeId=n.id;$('#noticeTitle').value=n.title;$('#noticeBody').value=n.body;$('#noticeSubmit').textContent='மாற்றத்தைச் சேமிக்கவும்';$('#noticeCancelEdit').hidden=false;$('#noticeTitle').focus();});else btn(item,'மீண்டும் வெளியிடு','secondary',async()=>{if(!confirm('இந்த Archive அறிவிப்பை மீண்டும் வெளியிடவா?'))return;try{await api(`/api/admin/notices/${n.id}/restore`,{method:'POST',body:'{}'});msg('அறிவிப்பு மீண்டும் வெளியிடப்பட்டது.',true);await load();}catch(e){msg(e.message);}});btn(item,'நீக்கு','danger',async()=>{if(!confirm('இந்த அறிவிப்பை நிரந்தரமாக நீக்கவா?'))return;try{await api(`/api/admin/notices/${n.id}`,{method:'DELETE'});msg('அறிவிப்பு நீக்கப்பட்டது.',true);await load();}catch(e){msg(e.message);}});host.appendChild(item);};
+  const renderNotice=(n,host,isArchived)=>{const item=document.createElement('div');item.className='notice-item';const title=document.createElement('strong');title.textContent=n.title;item.appendChild(title);const body=document.createElement('p');body.textContent=n.body;body.style.whiteSpace='pre-wrap';item.appendChild(body);const small=document.createElement('small');small.className='muted';small.textContent=(isArchived?'Archive: ':'வெளியிட்ட நாள்: ')+date(isArchived?n.archivedAt:n.createdAt)+(n.updatedAt?' • திருத்தம்: '+date(n.updatedAt):'');item.appendChild(small);if(!isArchived)btn(item,'Edit','secondary',()=>{editingNoticeId=n.id;$('#noticeTitle').value=n.title;$('#noticeBody').value=n.body;$('#noticeSubmit').textContent='மாற்றத்தைச் சேமிக்கவும்';$('#noticeCancelEdit').hidden=false;$('#noticeTitle').focus();});else btn(item,'மீண்டும் வெளியிடு','secondary',async()=>{if(!confirm('இந்த Archive அறிவிப்பை மீண்டும் வெளியிடவா?'))return;try{await api(`/api/admin/notices/${n.id}/restore`,{method:'POST',body:'{}'});msg('அறிவிப்பு மீண்டும் வெளியிடப்பட்டது.',true);await load();}catch(e){msg(e.message);}});btn(item,'நீக்கு','danger',async()=>{if(!confirm('இந்த அறிவிப்பை நிரந்தரமாக நீக்கவா?'))return;try{await api(`/api/admin/notices/${n.id}`,{method:'DELETE'});await refreshDashboardAfterNoticeChange();msg('அறிவிப்பு நீக்கப்பட்டது.',true);}catch(e){msg(e.message);}});host.appendChild(item);};
   activeItems.forEach(n=>renderNotice(n,notices,false)); archivedItems.forEach(n=>renderNotice(n,archivedNotices,true));
   await loadGalleryAlbums();
   await loadFinance();
@@ -136,6 +151,20 @@ async function checkDashboardUpdates() {
   } finally { dashboardSyncBusy = false; }
 }
 load().catch(e=>msg(e.message));
+// Server-Sent Events deliver cross-session changes immediately. The 12-second
+// revision check remains as a fallback if the streaming connection is interrupted.
+const liveUpdates = new EventSource('/api/admin/events');
+liveUpdates.onmessage = event => {
+  if (document.visibilityState !== 'visible') return;
+  try {
+    const update = JSON.parse(event.data);
+    if (update.revision && dashboardRevision && update.revision !== dashboardRevision && !dashboardSyncBusy && !dashboardLoading) {
+      updateDashboardSyncStatus('புதிய தகவல் கிடைத்தது');
+      load().catch(e => msg(e.message));
+    }
+  } catch { /* Ignore malformed keep-alive or stale events. */ }
+};
+liveUpdates.onerror = () => updateDashboardSyncStatus('Live இணைப்பு மீண்டும் முயற்சிக்கப்படுகிறது');
 setInterval(checkDashboardUpdates, 12000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkDashboardUpdates(); });
 

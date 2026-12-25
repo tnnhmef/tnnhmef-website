@@ -37,6 +37,7 @@ const usePostgres = Boolean(process.env.DATABASE_URL);
 const pool = usePostgres ? new Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.DATABASE_SSL === 'false' ? false : { rejectUnauthorized: false }, max: 5 }) : null;
 let store = { members: [], renewals: [], notices: [], officeBearers: [], payments: [], galleryAlbums: [], auditLog: [] };
 const sessions = new Map();
+const liveUpdateClients = new Set();
 const attempts = new Map();
 let persistQueue = Promise.resolve();
 
@@ -60,12 +61,20 @@ async function initializeStore() {
   store.members.forEach(m => { if (m.membershipPlan === 'registration_card' && Number(m.paidAmount) === 600) m.legacyFeeRecord = true; });
 }
 
+function broadcastLiveUpdate() {
+  const payload = `data: ${JSON.stringify({ revision: store.updatedAt || '' })}\n\n`;
+  for (const client of liveUpdateClients) {
+    try { client.res.write(payload); }
+    catch { liveUpdateClients.delete(client); try { clearInterval(client.keepAlive); } catch {} }
+  }
+}
 function persist() {
   store.updatedAt = new Date().toISOString();
   const snapshot = JSON.stringify(store);
   persistQueue = persistQueue.then(async () => {
     if (usePostgres) await pool.query("INSERT INTO tnnhmef_app_state(state_key,state_value,updated_at) VALUES('store',$1::jsonb,NOW()) ON CONFLICT(state_key) DO UPDATE SET state_value=EXCLUDED.state_value, updated_at=NOW()", [snapshot]);
     else await fs.promises.writeFile(STORE_FILE, JSON.stringify(store, null, 2), { mode: 0o600 });
+    broadcastLiveUpdate();
   });
   return persistQueue;
 }
@@ -247,6 +256,17 @@ async function api(req, res, pathname) {
   if (req.method === 'GET' && pathname === '/api/health') return json(res, 200, { ok: true, app: 'TN NHMEF', database: usePostgres ? 'PostgreSQL' : 'local JSON fallback', time: new Date().toISOString() });
   if (req.method === 'GET' && pathname === '/api/notices') return json(res, 200, { ok: true, notices: uniqueNotices(store.notices).map(publicNotice) });
   if (req.method === 'GET' && pathname === '/api/office-bearers') return json(res, 200, { ok: true, officeBearers: [...store.officeBearers].sort((a,b) => (a.level === 'state' ? 0 : 1) - (b.level === 'state' ? 0 : 1)).map(publicOfficeBearer) });
+  if (req.method === 'GET' && (pathname === '/api/admin/events' || pathname === '/api/member/events')) {
+    const role = pathname.includes('/admin/') ? 'admin' : 'member';
+    const session = requireSession(req, res, role); if (!session) return;
+    res.writeHead(200, { 'Content-Type':'text/event-stream; charset=utf-8', 'Cache-Control':'no-cache, no-transform', 'Connection':'keep-alive', 'X-Accel-Buffering':'no' });
+    res.write(`retry: 3000\ndata: ${JSON.stringify({ revision:store.updatedAt || '' })}\n\n`);
+    const client = { res, role, token:session.token, keepAlive:null };
+    client.keepAlive = setInterval(() => { if (!res.destroyed) res.write(': keep-alive\n\n'); }, 20000);
+    liveUpdateClients.add(client);
+    req.on('close', () => { liveUpdateClients.delete(client); clearInterval(client.keepAlive); });
+    return;
+  }
   if (req.method === 'GET' && pathname === '/api/public/revision') return json(res, 200, { ok:true, revision:store.updatedAt || '' });
   if (req.method === 'GET' && pathname === '/api/gallery') { const albums = store.galleryAlbums.filter(a => a.isPublic === true).sort((a,b) => String(b.eventDate || b.createdAt).localeCompare(String(a.eventDate || a.createdAt))); return json(res, 200, { ok:true, albums }); }
   if (req.method === 'GET' && pathname === '/api/districts') return json(res, 200, { ok: true, districts });

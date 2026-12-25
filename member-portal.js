@@ -26,6 +26,15 @@ async function api(url, options = {}) {
     throw new Error('Session முடிந்தது. மீண்டும் Login செய்யவும்.');
   }
   if (!r.ok) throw new Error(data.message || 'செயல்பாடு தோல்வியடைந்தது.');
+  const method = String(options.method || 'GET').toUpperCase();
+  // Refresh the member profile, payment history, notices, card, finance and
+  // gallery immediately after a successful write; no manual page refresh.
+  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) && !/\/logout(?:\?|$)/.test(url)) {
+    clearTimeout(window.__tnnhmefMemberRefreshTimer);
+    window.__tnnhmefMemberRefreshTimer = setTimeout(() => {
+      if (document.visibilityState === 'visible') load().catch(e => showMessage(e.message));
+    }, 0);
+  }
   return data;
 }
 const date = v => v ? new Date(v).toLocaleDateString('ta-IN') : '—';
@@ -196,5 +205,19 @@ async function checkMemberUpdates() {
   } finally { memberSyncBusy = false; }
 }
 load().catch(e => showMessage(e.message));
+// Server-Sent Events deliver cross-session changes immediately. The 12-second
+// revision check remains as a fallback if the streaming connection is interrupted.
+const liveUpdates = new EventSource('/api/member/events');
+liveUpdates.onmessage = event => {
+  if (document.visibilityState !== 'visible') return;
+  try {
+    const update = JSON.parse(event.data);
+    if (update.revision && memberRevision && update.revision !== memberRevision && !memberSyncBusy && !memberLoading) {
+      updateMemberSyncStatus('புதிய தகவல் கிடைத்தது');
+      load().catch(e => showMessage(e.message));
+    }
+  } catch { /* Ignore malformed keep-alive or stale events. */ }
+};
+liveUpdates.onerror = () => updateMemberSyncStatus('Live இணைப்பு மீண்டும் முயற்சிக்கப்படுகிறது');
 setInterval(checkMemberUpdates, 12000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkMemberUpdates(); });
