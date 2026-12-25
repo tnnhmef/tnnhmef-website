@@ -96,7 +96,8 @@ function renderCard(member, active) {
 }
 function printMemberCard(member){
   const w=window.open('','_blank');if(!w){showMessage('Pop-up அனுமதியைத் திறந்து மீண்டும் முயற்சிக்கவும்.');return;}
-  w.document.write(`<!doctype html><html lang="ta"><meta charset="utf-8"><title>TN NHMEF ID Card</title><style>@page{size:86mm 54mm;margin:0}html,body{margin:0;padding:0;width:86mm;height:54mm}${cardStyles()}body{print-color-adjust:exact;-webkit-print-color-adjust:exact}</style>${cardMarkup(member)}<script>window.onload=()=>{const imgs=[...document.images];Promise.all(imgs.map(i=>i.complete?Promise.resolve():new Promise(r=>{i.onload=r;i.onerror=r}))).then(()=>setTimeout(()=>window.print(),300));};</script></html>`);w.document.close();
+  w.document.write(`<!doctype html><html lang="ta"><meta charset="utf-8"><title>TN NHMEF ID Card</title><style>@page{size:86mm 54mm;margin:0}html,body{margin:0;padding:0;width:86mm;height:54mm}${cardStyles()}body{print-color-adjust:exact;-webkit-print-color-adjust:exact}.print-actions{position:fixed;top:10px;left:0;right:0;text-align:center}@media print{.print-actions{display:none}}</style>${cardMarkup(member)}<div class="print-actions"><button id="printNow" type="button">Print / Save PDF</button></div></html>`);w.document.close();
+  const button=w.document.getElementById('printNow');if(button)button.addEventListener('click',()=>{w.focus();w.print();});
 }
 
 async function loadMemberFinanceSummary(){
