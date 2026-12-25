@@ -99,6 +99,20 @@ function printMemberCard(member){
   w.document.write(`<!doctype html><html lang="ta"><meta charset="utf-8"><title>TN NHMEF ID Card</title><style>@page{size:86mm 54mm;margin:0}html,body{margin:0;padding:0;width:86mm;height:54mm}${cardStyles()}body{print-color-adjust:exact;-webkit-print-color-adjust:exact}</style>${cardMarkup(member)}<script>window.onload=()=>{const imgs=[...document.images];Promise.all(imgs.map(i=>i.complete?Promise.resolve():new Promise(r=>{i.onload=r;i.onerror=r}))).then(()=>setTimeout(()=>window.print(),300));};</script></html>`);w.document.close();
 }
 
+async function loadMemberFinanceSummary(){
+  const panel=$('#memberFinancePanel'); if(!panel) return;
+  try {
+    const data=await api('/api/member/finance-summary');
+    const money=v=>'₹'+Number(v||0).toLocaleString('en-IN',{maximumFractionDigits:2});
+    $('#memberFinanceIncome').textContent=money(data.incomeTotal);
+    $('#memberFinanceExpense').textContent=money(data.expenseTotal);
+    $('#memberFinanceBalance').textContent=money(data.balance);
+    $('#memberFinanceUpdated').textContent='கடைசியாகப் புதுப்பிக்கப்பட்டது: '+new Date(data.asOf).toLocaleString('ta-IN');
+  } catch(err) {
+    $('#memberFinanceUpdated').textContent=err.message || 'நிதி விவரங்களை இப்போது ஏற்ற முடியவில்லை.';
+  }
+}
+
 async function load() {
   if (memberLoading) { memberReloadQueued = true; return; }
   memberLoading = true;
@@ -125,6 +139,7 @@ async function load() {
   addField(profile, 'பதவி / பணி', member.role); addField(profile, 'கணக்கு நிலை', member.status === 'pending' ? 'நிலுவை' : member.status === 'approved' ? 'அங்கீகரிக்கப்பட்டது' : 'நிராகரிக்கப்பட்டது');
   addField(profile, 'அட்டை செல்லுபடியாகும் நாள்', date(member.cardExpiresAt));
   renderCard(member, data.active);
+  await loadMemberFinanceSummary();
 
   const renewButton = $('#renewButton');
   renewButton.disabled = Boolean(data.pendingRenewal || member.status !== 'approved' || !data.renewalEligible);

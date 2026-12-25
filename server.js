@@ -52,7 +52,7 @@ async function initializeStore() {
       await pool.query("INSERT INTO tnnhmef_app_state(state_key,state_value) VALUES('store',$1::jsonb) ON CONFLICT(state_key) DO NOTHING", [JSON.stringify(store)]);
     }
   }
-  store.members ||= []; store.renewals ||= []; store.notices ||= []; store.officeBearers ||= []; store.payments ||= []; store.galleryAlbums ||= []; store.auditLog ||= [];
+  store.members ||= []; store.renewals ||= []; store.notices ||= []; store.officeBearers ||= []; store.payments ||= []; store.galleryAlbums ||= []; store.auditLog ||= []; store.expenses ||= [];
   store.updatedAt ||= new Date().toISOString();
   // Preserve legacy records while applying current fee rules to new transactions.
   store.members.forEach(m => { if (m.membershipPlan === 'registration_card' && Number(m.paidAmount) === 600) m.legacyFeeRecord = true; });
@@ -482,6 +482,71 @@ async function api(req, res, pathname) {
     payment.approvedAt = payment.status === 'approved' ? new Date().toISOString() : null;
     payment.rejectedAt = payment.status === 'rejected' ? new Date().toISOString() : null;
     await persist(); return json(res, 200, { ok:true, message: payment.status === 'approved' ? 'கட்டணம் அங்கீகரிக்கப்பட்டது.' : 'கட்டணம் நிராகரிக்கப்பட்டது.' });
+  }
+
+  if (req.method === 'GET' && pathname === '/api/member/finance-summary') {
+    const session = requireSession(req, res, 'member'); if (!session) return;
+    const member = store.members.find(m => m.id === session.userId);
+    if (!member || member.status !== 'approved') return fail(res, 403, 'அங்கீகரிக்கப்பட்ட உறுப்பினர்கள் மட்டுமே நிதி நிலை அறிக்கையைப் பார்க்க முடியும்.');
+    const seen = new Set(); let incomeTotal = 0;
+    for (const payment of store.payments) {
+      if (payment.status !== 'approved') continue;
+      const key = payment.transactionId || payment.id; if (seen.has(key)) continue; seen.add(key);
+      incomeTotal += Number(payment.amount || 0);
+    }
+    for (const renewal of store.renewals) {
+      if (renewal.status !== 'approved') continue;
+      const key = renewal.transactionId || renewal.id; if (seen.has(key)) continue; seen.add(key);
+      incomeTotal += Number(renewal.amount || 0);
+    }
+    const expenseTotal = (store.expenses || []).reduce((sum, item) => sum + Number(item.amount || 0), 0);
+    return json(res, 200, { ok:true, incomeTotal, expenseTotal, balance:incomeTotal-expenseTotal, asOf:new Date().toISOString() });
+  }
+
+  if (req.method === 'GET' && pathname === '/api/admin/finance') {
+    const session = requireSession(req, res, 'admin'); if (!session) return;
+    const approvedIncome = [];
+    const seenTransactions = new Set();
+    for (const payment of store.payments) {
+      if (payment.status !== 'approved') continue;
+      const key = payment.transactionId || payment.id;
+      if (seenTransactions.has(key)) continue;
+      seenTransactions.add(key);
+      const member = store.members.find(m => m.id === payment.memberId);
+      approvedIncome.push({ id:payment.id, date:payment.approvedAt || payment.createdAt, description:payment.type === 'monthly_100' ? 'மாதாந்திர உறுப்பினர் கட்டணம்' : 'உறுப்பினர் கட்டணம்', category:payment.type || 'payment', amount:Number(payment.amount || 0), transactionId:payment.transactionId || '', memberName:member?.name || '', memberNumber:member?.memberNumber || '' });
+    }
+    for (const renewal of store.renewals) {
+      if (renewal.status !== 'approved') continue;
+      const key = renewal.transactionId || renewal.id;
+      if (seenTransactions.has(key)) continue;
+      seenTransactions.add(key);
+      const member = store.members.find(m => m.id === renewal.memberId);
+      approvedIncome.push({ id:renewal.id, date:renewal.approvedAt || renewal.createdAt, description:renewal.type === 'renewal_400' ? '4 மாத அட்டை புதுப்பிப்பு' : 'உறுப்பினர் கட்டணம்', category:renewal.type || 'renewal', amount:Number(renewal.amount || 0), transactionId:renewal.transactionId || '', memberName:member?.name || '', memberNumber:member?.memberNumber || '' });
+    }
+    const expenses = store.expenses.map(e => ({ ...e, amount:Number(e.amount || 0) })).sort((a,b) => String(b.date).localeCompare(String(a.date)));
+    const incomeTotal = approvedIncome.reduce((sum,x) => sum + x.amount, 0);
+    const expenseTotal = expenses.reduce((sum,x) => sum + x.amount, 0);
+    return json(res, 200, { ok:true, income:approvedIncome.sort((a,b)=>String(b.date).localeCompare(String(a.date))), expenses, incomeTotal, expenseTotal, balance:incomeTotal-expenseTotal });
+  }
+  if (req.method === 'POST' && pathname === '/api/admin/expenses') {
+    const session = requireSession(req, res, 'admin'); if (!session) return;
+    const b = await readBody(req);
+    const dateValue = clean(b.date, 10), category = clean(b.category, 80), description = clean(b.description, 240), amount = Number(b.amount);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateValue) || Number.isNaN(Date.parse(dateValue)) || !category || !description || !Number.isFinite(amount) || amount <= 0 || amount > 100000000) return fail(res, 400, 'தேதி, செலவு வகை, விவரம் மற்றும் சரியான தொகையை உள்ளிடவும்.');
+    const expense = { id:crypto.randomUUID(), date:dateValue, category, description, amount:Math.round(amount*100)/100, note:clean(b.note,300), createdAt:new Date().toISOString(), createdBy:session.userId };
+    store.expenses.push(expense);
+    store.auditLog.push({ id:crypto.randomUUID(), action:'finance_expense_added', expenseId:expense.id, amount:expense.amount, at:new Date().toISOString() });
+    await persist();
+    return json(res, 201, { ok:true, expense, message:'செலவு பதிவு சேமிக்கப்பட்டது.' });
+  }
+  const deleteExpenseMatch = pathname.match(/^\/api\/admin\/expenses\/([a-f0-9-]+)$/i);
+  if (req.method === 'DELETE' && deleteExpenseMatch) {
+    const session = requireSession(req, res, 'admin'); if (!session) return;
+    const index = store.expenses.findIndex(e => e.id === deleteExpenseMatch[1]);
+    if (index < 0) return fail(res, 404, 'செலவு பதிவு கிடைக்கவில்லை.');
+    const [removed] = store.expenses.splice(index, 1);
+    store.auditLog.push({ id:crypto.randomUUID(), action:'finance_expense_deleted', expenseId:removed.id, amount:removed.amount, at:new Date().toISOString() });
+    await persist(); return json(res, 200, { ok:true, message:'செலவு பதிவு நீக்கப்பட்டது.' });
   }
 
   if (req.method === 'GET' && pathname === '/api/admin/backup') {

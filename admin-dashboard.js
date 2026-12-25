@@ -74,12 +74,29 @@ async function load() {
   const renderNotice=(n,host,isArchived)=>{const item=document.createElement('div');item.className='notice-item';const title=document.createElement('strong');title.textContent=n.title;item.appendChild(title);const body=document.createElement('p');body.textContent=n.body;body.style.whiteSpace='pre-wrap';item.appendChild(body);const small=document.createElement('small');small.className='muted';small.textContent=(isArchived?'Archive: ':'வெளியிட்ட நாள்: ')+date(isArchived?n.archivedAt:n.createdAt)+(n.updatedAt?' • திருத்தம்: '+date(n.updatedAt):'');item.appendChild(small);if(!isArchived)btn(item,'Edit','secondary',()=>{editingNoticeId=n.id;$('#noticeTitle').value=n.title;$('#noticeBody').value=n.body;$('#noticeSubmit').textContent='மாற்றத்தைச் சேமிக்கவும்';$('#noticeCancelEdit').hidden=false;$('#noticeTitle').focus();});else btn(item,'மீண்டும் வெளியிடு','secondary',async()=>{if(!confirm('இந்த Archive அறிவிப்பை மீண்டும் வெளியிடவா?'))return;try{await api(`/api/admin/notices/${n.id}/restore`,{method:'POST',body:'{}'});msg('அறிவிப்பு மீண்டும் வெளியிடப்பட்டது.',true);await load();}catch(e){msg(e.message);}});btn(item,'நீக்கு','danger',async()=>{if(!confirm('இந்த அறிவிப்பை நிரந்தரமாக நீக்கவா?'))return;try{await api(`/api/admin/notices/${n.id}`,{method:'DELETE'});msg('அறிவிப்பு நீக்கப்பட்டது.',true);await load();}catch(e){msg(e.message);}});host.appendChild(item);};
   activeItems.forEach(n=>renderNotice(n,notices,false)); archivedItems.forEach(n=>renderNotice(n,archivedNotices,true));
   await loadGalleryAlbums();
+  await loadFinance();
   updateDashboardSyncStatus('இப்போது புதுப்பிக்கப்பட்டது');
   } finally {
     dashboardLoading = false;
     if (dashboardReloadQueued) { dashboardReloadQueued = false; queueMicrotask(() => load().catch(e => msg(e.message))); }
   }
 }
+async function loadFinance(){
+  const data=await api('/api/admin/finance');
+  $('#financeIncome').textContent='₹'+Number(data.incomeTotal||0).toLocaleString('en-IN');
+  $('#financeExpense').textContent='₹'+Number(data.expenseTotal||0).toLocaleString('en-IN');
+  $('#financeBalance').textContent='₹'+Number(data.balance||0).toLocaleString('en-IN');
+  const expenses=$('#expenseRows');expenses.replaceChildren();
+  if(!data.expenses.length)cell(expenses.insertRow(),'td','செலவு பதிவுகள் இல்லை.').colSpan=4;
+  data.expenses.forEach(e=>{const tr=expenses.insertRow();cell(tr,'td',date(e.date));const detail=tr.insertCell();detail.textContent=`${e.category} · ${e.description}${e.note?' · '+e.note:''}`;cell(tr,'td','₹'+Number(e.amount).toLocaleString('en-IN'));const action=tr.insertCell();btn(action,'நீக்கு','danger',async()=>{if(!confirm('இந்த செலவு பதிவை நீக்கவா?'))return;try{await api(`/api/admin/expenses/${e.id}`,{method:'DELETE'});msg('செலவு பதிவு நீக்கப்பட்டது.',true);await loadFinance();}catch(err){msg(err.message);}});});
+  const income=$('#incomeRows');income.replaceChildren();
+  if(!data.income.length)cell(income.insertRow(),'td','அங்கீகரிக்கப்பட்ட வரவு பதிவுகள் இல்லை.').colSpan=4;
+  data.income.forEach(e=>{const tr=income.insertRow();cell(tr,'td',date(e.date));cell(tr,'td',`${e.memberName||'—'}${e.memberNumber?' · '+e.memberNumber:''}`);cell(tr,'td',e.description);cell(tr,'td','₹'+Number(e.amount).toLocaleString('en-IN'));});
+  const exportButton=$('#exportFinance');if(exportButton)exportButton.onclick=()=>{const rows=[['வகை','தேதி','பெயர் / விவரம்','தொகை','Transaction ID'],...data.income.map(e=>['வரவு',date(e.date),`${e.memberName} ${e.memberNumber}`,e.amount,e.transactionId]),...data.expenses.map(e=>['செலவு',date(e.date),`${e.category} - ${e.description}`,e.amount,''])];const q=v=>'"'+String(v??'').replaceAll('"','""')+'"';const blob=new Blob(['\uFEFF'+rows.map(r=>r.map(q).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='TN_NHMEF_Financial_Statement.csv';a.click();URL.revokeObjectURL(url);};
+}
+const expenseForm=$('#expenseForm');
+if(expenseForm){$('#expenseDate').value=new Date().toISOString().slice(0,10);expenseForm.addEventListener('submit',async e=>{e.preventDefault();const button=$('#expenseSubmit');button.disabled=true;try{await api('/api/admin/expenses',{method:'POST',body:JSON.stringify({date:$('#expenseDate').value,category:$('#expenseCategory').value,description:$('#expenseDescription').value,amount:$('#expenseAmount').value,note:$('#expenseNote').value})});expenseForm.reset();$('#expenseDate').value=new Date().toISOString().slice(0,10);msg('செலவு பதிவு சேமிக்கப்பட்டது.',true);await loadFinance();}catch(err){msg(err.message);}finally{button.disabled=false;}});}
+
 $('#exportMembers').addEventListener('click', exportCsv);
 const exportPaymentsButton=$('#exportPayments');
 if(exportPaymentsButton) exportPaymentsButton.addEventListener('click', async()=>{
