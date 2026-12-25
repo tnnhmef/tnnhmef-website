@@ -3,7 +3,6 @@ const csrf = sessionStorage.getItem('tnnhmef_member_csrf');
 if (!csrf) location.replace('member-login.html');
 const $ = s => document.querySelector(s);
 let currentMember = null;
-let currentPayments = [];
 let memberRevision = '';
 let memberLoading = false;
 let memberReloadQueued = false;
@@ -66,28 +65,6 @@ async function loadMemberGallery(){
   }catch(e){if(panel)panel.hidden=false;text(host,'p',e.message,'workspace-note');}
 }
 
-function renderHistory(member, history) {
-  const rows = $('#renewalHistoryRows'); rows.replaceChildren();
-  const payments = (currentPayments || []).map(p => ({
-    createdAt: p.createdAt,
-    label: p.type === 'new_member_100' ? 'புதிய உறுப்பினர் பதிவு' : p.type === 'welfare_500' ? 'நல நிதி – 4 மாதம்' : p.type === 'monthly_100' ? `மாதாந்திர கட்டணம் ${p.monthKey || ''}` : p.type === 'initial_500' ? 'முழு உறுப்பினர் பதிவு (பழைய திட்டம்)' : 'கட்டணம்',
-    amount: p.amount,
-    status: p.status
-  }));
-  const hasInitialRegistrationPayment = payments.some(p => p.label === 'முழு உறுப்பினர் பதிவு');
-  const entries = [
-    ...(!hasInitialRegistrationPayment ? [{ createdAt: member.createdAt, label: 'உறுப்பினர் பதிவு', amount: member.paidAmount, status: member.status }] : []),
-    ...history.map(r => ({ createdAt: r.createdAt, label: r.type === 'card_monthly_100' ? 'உறுப்பினர் அட்டை மாத Renewal' : 'பழைய அட்டை Renewal', amount: r.amount, status: r.status })),
-    ...payments
-  ];
-  entries.sort((a,b) => new Date(b.createdAt) - new Date(a.createdAt));
-  if (!entries.length) { const tr = rows.insertRow(); const td = tr.insertCell(); td.colSpan = 4; td.textContent = 'கட்டண வரலாறு இல்லை.'; return; }
-  entries.forEach(item => {
-    const tr = rows.insertRow();
-    const status = item.status === 'approved' ? 'அங்கீகரிக்கப்பட்டது' : item.status === 'rejected' ? 'நிராகரிக்கப்பட்டது' : item.status === 'pending' ? 'நிலுவை' : item.status;
-    [date(item.createdAt), item.label, `₹${item.amount}`, status].forEach(v => { const td = tr.insertCell(); td.textContent = v; });
-  });
-}
 function cardStyles(){return `*{box-sizing:border-box}.tn-card{width:86mm;height:54mm;position:relative;overflow:hidden;border:1px solid #d5ad43;border-radius:3mm;background:linear-gradient(145deg,#fff 0%,#f7faff 70%,#e9f1fb 100%);color:#08285e;font-family:Arial,sans-serif;box-shadow:0 3px 14px #102b5020}.tn-card:before{content:"";position:absolute;left:0;right:0;top:0;height:17mm;background:linear-gradient(110deg,#061d52,#0b347f);border-bottom:1.2mm solid #e4b52e}.tn-card:after{content:"";position:absolute;left:0;right:0;bottom:0;height:2mm;background:linear-gradient(90deg,#08245f,#f2c13b,#08245f)}.tn-head{position:absolute;z-index:1;top:2mm;left:4mm;right:3mm;height:13mm;display:flex;align-items:center;gap:2.5mm;color:#fff}.tn-logo{width:12mm;height:12mm;object-fit:contain;background:#fff;border-radius:50%;padding:.4mm}.tn-title-ta{font-weight:800;font-size:8.2pt;line-height:1.25}.tn-title-en{font-weight:800;font-size:6.7pt;color:#ffd33e;margin-top:1mm}.tn-motto{font-size:4.5pt;color:#fff;text-align:center;letter-spacing:.7px;margin-top:.5mm}.tn-photo{position:absolute;left:4mm;top:20mm;width:19mm;height:23mm;object-fit:cover;border:1mm solid #e2b638;border-radius:2mm;background:#eaf3ff}.tn-details{position:absolute;left:26mm;top:20mm;width:39mm}.tn-card-label{font-size:5pt;color:#64748b;margin-top:1mm}.tn-card-name{font-size:9pt;font-weight:800;line-height:1.15;max-height:8mm;overflow:hidden;overflow-wrap:anywhere}.tn-card-id{font-size:8.2pt;font-weight:900;color:#0a2c70;overflow-wrap:anywhere}.tn-card-district{font-size:7.2pt;font-weight:800}.tn-qrbox{position:absolute;right:3mm;top:20mm;width:15mm;text-align:center;font-size:4.3pt;color:#233b63}.tn-qr{width:13mm;height:13mm;object-fit:contain;background:white;padding:.3mm}.tn-signs{position:absolute;left:26mm;right:3mm;bottom:3mm;display:flex;gap:4mm}.tn-sign{width:50%;border-top:.25mm solid #173a76;padding-top:.8mm;text-align:center;font-size:4.6pt;font-weight:700;color:#09285f}.tn-sign em{display:block;font-style:normal;font-size:3.8pt;font-weight:500;color:#50617c}.tn-card-tag{position:absolute;left:4mm;bottom:3.3mm;font-size:4.5pt;font-weight:800;color:#a77a0b;letter-spacing:.4px}`}
 function cardMarkup(member){
   const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -129,7 +106,7 @@ async function load() {
   try {
   const data = await api('/api/member/me');
   memberRevision = data.revision || memberRevision;
-  const member = data.member; currentMember = member; currentPayments = data.paymentHistory || [];
+  const member = data.member; currentMember = member;
   const monthlyPanel = $('#monthlyPaymentPanel'); if (monthlyPanel) monthlyPanel.style.display = 'none';
   if(data.monthlyPaymentPending && $('#monthlyPayMessage')) { $('#monthlyPayMessage').textContent='இந்த மாதக் கட்டணம் நிர்வாகி சரிபார்ப்பில் உள்ளது. மீண்டும் சமர்ப்பிக்க வேண்டாம்.'; $('#monthlyPayButton').disabled=true; }
   else if ($('#monthlyPayButton')) { $('#monthlyPayButton').disabled=false; if ($('#monthlyPayMessage')) $('#monthlyPayMessage').textContent=''; }
@@ -170,11 +147,10 @@ async function load() {
   const noticesPanel = $('#noticesPanel');
   const portalBottomGrid = noticesPanel?.closest('.portal-bottom-grid');
   const hasNotices = Array.isArray(data.notices) && data.notices.length > 0;
-  if (noticesPanel) noticesPanel.hidden = !hasNotices;
+  if (noticesPanel) noticesPanel.hidden = false;
   if (portalBottomGrid) portalBottomGrid.classList.add('single-panel');
   if (hasNotices) data.notices.forEach(n => { const item = document.createElement('div'); item.className = 'notice-item'; text(item, 'strong', n.title); text(item, 'p', n.body); text(item, 'small', date(n.createdAt)); notices.appendChild(item); });
-
-  renderHistory(member, data.renewalHistory || []);
+  else text(notices, 'p', 'தற்போது அறிவிப்புகள் எதுவும் இல்லை.', 'workspace-note');
   await loadMemberGallery();
   updateMemberSyncStatus('இப்போது புதுப்பிக்கப்பட்டது');
   } finally {
