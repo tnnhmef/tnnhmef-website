@@ -57,7 +57,7 @@ function cardMarkup(member){
   return `<div class="tn-card"><header class="tn-head"><img class="tn-logo" src="${location.origin}/logo.jpg"><div><div class="tn-title-ta">தமிழ்நாடு NHM பணியாளர்கள் கூட்டமைப்பு</div><div class="tn-title-en">TAMIL NADU NHM EMPLOYEES FEDERATION</div><div class="tn-motto">UNITY&nbsp; • &nbsp;WELFARE&nbsp; • &nbsp;PROGRESS</div></div></header><img class="tn-photo" src="${photo}" alt="உறுப்பினர் புகைப்படம்"><section class="tn-details"><div class="tn-card-label">உறுப்பினர் பெயர் / MEMBER NAME</div><div class="tn-card-name">${esc(member.name)}</div><div class="tn-card-label">உறுப்பினர் எண் / MEMBER ID</div><div class="tn-card-id">${esc(member.memberNumber)}</div><div class="tn-card-label">மாவட்டம் / DISTRICT</div><div class="tn-card-district">${esc(member.district||'—')}</div></section><div class="tn-qrbox"><img class="tn-qr" src="${qr}" alt="QR"><div>QR சரிபார்ப்பு</div></div><div class="tn-card-tag">MEMBER ID CARD · TN NHMEF</div><footer class="tn-signs"><div class="tn-sign">மாநிலத் தலைவர்<em>STATE PRESIDENT</em></div><div class="tn-sign">மாநில பொதுச்செயலாளர்<em>STATE GENERAL SECRETARY</em></div></footer></div>`;
 }
 function renderCard(member, active) {
-  const card = $('#digitalCard'); card.replaceChildren();
+  const card = $('#digitalCard'); if (!card) return; card.replaceChildren();
   if (!active) { text(card, 'div', 'Admin அங்கீகரித்த செயலில் உள்ள உறுப்பினர் அட்டை இங்கு காண்பிக்கப்படும்.', 'tiny'); return; }
   const style=document.createElement('style');style.textContent=cardStyles();card.appendChild(style);
   const holder=document.createElement('div');holder.innerHTML=cardMarkup(member);const rendered=holder.firstElementChild;rendered.classList.add('professional-id-card');card.appendChild(rendered);
@@ -88,7 +88,7 @@ async function load() {
   else if (data.active) { status.classList.add('good'); status.textContent = `உங்கள் உறுப்பினர் அட்டை செயலில் உள்ளது. செல்லுபடியாகும் கடைசி நாள்: ${date(member.cardExpiresAt)}.`; }
   else status.textContent = 'உங்கள் பதிவு அங்கீகரிக்கப்பட்டுள்ளது. உறுப்பினர் அட்டை Renewal செய்யவும்.';
 
-  const profile = $('#profile'); profile.replaceChildren();
+  const profile = $('#profile'); if (!profile) return; profile.replaceChildren();
   addField(profile, 'உறுப்பினர் எண்', member.memberNumber || 'ஒதுக்கப்படவில்லை');
   addField(profile, 'முழுப் பெயர்', member.name); addField(profile, 'தந்தை / கணவர் பெயர்', member.fatherName); addField(profile, 'பிறந்த தேதி', member.dateOfBirth ? date(member.dateOfBirth) : '—'); addField(profile, 'பாலினம்', member.gender); addField(profile, 'முகவரி', member.address); addField(profile, 'மொபைல் எண்', member.phone);
   addField(profile, 'மாவட்டம்', member.district); addField(profile, 'பணிபுரியும் இடம்', member.workplace);
@@ -111,13 +111,8 @@ async function load() {
   if (welfareButton) { welfareButton.disabled = Boolean(member.status !== 'approved' || !member.memberNumber || data.pendingWelfare || !data.welfareRenewalEligible); welfareButton.textContent = data.pendingWelfare ? 'நல நிதி Approval நிலுவையில் உள்ளது' : !data.welfareRenewalEligible ? 'நல நிதி செயலில் உள்ளது' : '₹500 நல நிதி செலுத்திய விவரத்தை அனுப்பு'; }
   const cardRenewalStatus = $('#cardRenewalStatus'); if (cardRenewalStatus) cardRenewalStatus.textContent = data.active ? `அட்டை செயலில் உள்ளது. முடிவு தேதி: ${date(member.cardExpiresAt)}.` : 'அட்டை காலாவதியாகியுள்ளது. ₹100 செலுத்தி ஒரு மாதத்திற்கு Renewal செய்யவும்.';
 
-  const notices = $('#notices'); notices.replaceChildren();
-  const noticesPanel = $('#noticesPanel');
-  const portalBottomGrid = noticesPanel?.closest('.portal-bottom-grid');
-  const hasNotices = Array.isArray(data.notices) && data.notices.length > 0;
-  if (noticesPanel) noticesPanel.hidden = !hasNotices;
-  if (portalBottomGrid) portalBottomGrid.classList.add('single-panel');
-  if (hasNotices) data.notices.forEach(n => { const item = document.createElement('div'); item.className = 'notice-item'; text(item, 'strong', n.title); text(item, 'p', n.body); text(item, 'small', date(n.createdAt)); notices.appendChild(item); });
+  // Notices now live on the dedicated member-announcements.html page.
+  // Do not query or render the removed #notices element in Member Portal.
 
   updateMemberSyncStatus('இப்போது புதுப்பிக்கப்பட்டது');
   } finally {
