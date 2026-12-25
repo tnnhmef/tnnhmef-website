@@ -312,3 +312,5 @@ tbody tr:last-child td{border-bottom:0}tbody tr:hover{background:#fafbfc}
 .member-header-nav a{display:inline-flex;align-items:center;min-height:38px;padding:8px 13px;background:#f1f4f6;border:1px solid #d8e0e5;color:var(--navy);font-size:12px;font-weight:800;text-decoration:none;border-radius:3px}
 .member-header-nav a:hover,.member-header-nav a:focus{background:#e5edf2;border-color:var(--navy-3);outline-offset:2px}
 @media(max-width:640px){.member-header-nav{gap:6px}.member-header-nav a{flex:1 1 100%;justify-content:center;text-align:center}.workspace-header-inner{gap:10px}.workspace-tools{gap:8px}}
+
+.member-orders-list{display:grid;gap:12px}.member-orders-list .notice-item{display:flex;flex-wrap:wrap;align-items:center;gap:10px}.member-orders-list .notice-item strong{flex:1 1 100%}.member-orders-list .notice-item p{margin:0;flex:1 1 180px}
