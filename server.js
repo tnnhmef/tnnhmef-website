@@ -25,7 +25,9 @@ const DATA_DIR = path.join(ROOT, 'data');
 const STORE_FILE = path.join(DATA_DIR, 'store.json');
 const ADMIN_FILE = path.join(DATA_DIR, 'admin.json');
 const PORT = Number(process.env.PORT || 3000);
-const SESSION_COOKIE = 'tnnhmef_session';
+const SESSION_COOKIE = 'tnnhmef_session'; // Legacy cookie accepted during the transition.
+const ADMIN_SESSION_COOKIE = 'tnnhmef_admin_session';
+const MEMBER_SESSION_COOKIE = 'tnnhmef_member_session';
 const SESSION_TTL_MS = 6 * 60 * 60 * 1000;
 const districts = ["அரியலூர்","செங்கல்பட்டு","சென்னை","கோயம்புத்தூர்","கடலூர்","தர்மபுரி","திண்டுக்கல்","ஈரோடு","கள்ளக்குறிச்சி","காஞ்சிபுரம்","கன்னியாகுமரி","கரூர்","கிருஷ்ணகிரி","மதுரை","மயிலாடுதுறை","நாகப்பட்டினம்","நாமக்கல்","நீலகிரி","பெரம்பலூர்","புதுக்கோட்டை","ராமநாதபுரம்","ராணிப்பேட்டை","சேலம்","சிவகங்கை","தென்காசி","தஞ்சாவூர்","தேனி","தூத்துக்குடி","திருச்சிராப்பள்ளி","திருநெல்வேலி","திருப்பத்தூர்","திருப்பூர்","திருவள்ளூர்","திருவண்ணாமலை","திருவாரூர்","வேலூர்","விழுப்புரம்","விருதுநகர்"];
 
@@ -80,10 +82,16 @@ function parseCookies(req) {
   }
   return out;
 }
-function getSession(req) {
-  const token = parseCookies(req)[SESSION_COOKIE];
+function sessionCookieForRole(role) {
+  return role === 'admin' ? ADMIN_SESSION_COOKIE : MEMBER_SESSION_COOKIE;
+}
+function getSession(req, role) {
+  const cookies = parseCookies(req);
+  // Prefer role-specific cookies so Admin and Member sessions can coexist in one browser.
+  // The legacy cookie remains a fallback so existing signed-in users are not abruptly logged out.
+  const token = cookies[sessionCookieForRole(role)] || cookies[SESSION_COOKIE];
   const session = token ? sessions.get(token) : null;
-  if (!session) return null;
+  if (!session || (role && session.role !== role)) return null;
   if (session.expiresAt < Date.now()) { sessions.delete(token); return null; }
   session.expiresAt = Date.now() + SESSION_TTL_MS;
   return { token, ...session };
@@ -93,13 +101,15 @@ function setSession(res, role, userId) {
   const csrf = crypto.randomBytes(24).toString('hex');
   sessions.set(token, { role, userId, csrf, expiresAt: Date.now() + SESSION_TTL_MS });
   const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
-  res.setHeader('Set-Cookie', `${SESSION_COOKIE}=${token}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}${secure}`);
+  const cookieName = sessionCookieForRole(role);
+  res.setHeader('Set-Cookie', `${cookieName}=${token}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}${secure}`);
   return csrf;
 }
-function clearSession(res, token) {
+function clearSession(res, token, role) {
   if (token) sessions.delete(token);
   const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
-  res.setHeader('Set-Cookie', `${SESSION_COOKIE}=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0${secure}`);
+  const cookieName = sessionCookieForRole(role);
+  res.setHeader('Set-Cookie', `${cookieName}=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0${secure}`);
 }
 function checkOrigin(req) {
   const origin = req.headers.origin;
@@ -107,7 +117,7 @@ function checkOrigin(req) {
   try { return new URL(origin).host === req.headers.host; } catch { return false; }
 }
 function requireSession(req, res, role) {
-  const session = getSession(req);
+  const session = getSession(req, role);
   if (!session || session.role !== role) { fail(res, 401, 'உள்நுழைவு தேவை. மீண்டும் Login செய்யவும்.'); return null; }
   if (!checkOrigin(req)) { fail(res, 403, 'பாதுகாப்பு சரிபார்ப்பு தோல்வியடைந்தது.'); return null; }
   if (req.method !== 'GET' && req.headers['x-csrf-token'] !== session.csrf) { fail(res, 403, 'பாதுகாப்பு token தவறானது. மீண்டும் Login செய்யவும்.'); return null; }
@@ -386,11 +396,11 @@ async function api(req, res, pathname) {
 
   if (req.method === 'POST' && pathname === '/api/member/logout') {
     const session = requireSession(req, res, 'member'); if (!session) return;
-    clearSession(res, session.token); return json(res, 200, { ok: true });
+    clearSession(res, session.token, 'member'); return json(res, 200, { ok: true });
   }
   if (req.method === 'POST' && pathname === '/api/admin/logout') {
     const session = requireSession(req, res, 'admin'); if (!session) return;
-    clearSession(res, session.token); return json(res, 200, { ok: true });
+    clearSession(res, session.token, 'admin'); return json(res, 200, { ok: true });
   }
   if (req.method === 'GET' && pathname === '/api/member/revision') {
     const session = requireSession(req, res, 'member'); if (!session) return;
