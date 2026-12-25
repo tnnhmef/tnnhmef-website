@@ -55,7 +55,7 @@ async function initializeStore() {
       await pool.query("INSERT INTO tnnhmef_app_state(state_key,state_value) VALUES('store',$1::jsonb) ON CONFLICT(state_key) DO NOTHING", [JSON.stringify(store)]);
     }
   }
-  store.members ||= []; store.renewals ||= []; store.notices ||= []; store.officeBearers ||= []; store.payments ||= []; store.galleryAlbums ||= []; store.auditLog ||= []; store.expenses ||= [];
+  store.members ||= []; store.renewals ||= []; store.notices ||= []; store.officeBearers ||= []; store.payments ||= []; store.galleryAlbums ||= []; store.auditLog ||= []; store.expenses ||= []; store.manualIncomes ||= [];
   store.updatedAt ||= new Date().toISOString();
   // Preserve legacy records while applying current fee rules to new transactions.
   store.members.forEach(m => { if (m.membershipPlan === 'registration_card' && Number(m.paidAmount) === 600) m.legacyFeeRecord = true; });
@@ -529,6 +529,7 @@ async function api(req, res, pathname) {
       const key = renewal.transactionId || renewal.id; if (seen.has(key)) continue; seen.add(key);
       incomeTotal += Number(renewal.amount || 0);
     }
+    for (const income of (store.manualIncomes || [])) incomeTotal += Number(income.amount || 0);
     const expenseTotal = (store.expenses || []).reduce((sum, item) => sum + Number(item.amount || 0), 0);
     return json(res, 200, { ok:true, incomeTotal, expenseTotal, balance:incomeTotal-expenseTotal, asOf:new Date().toISOString() });
   }
@@ -553,11 +554,41 @@ async function api(req, res, pathname) {
       const member = store.members.find(m => m.id === renewal.memberId);
       approvedIncome.push({ id:renewal.id, date:renewal.approvedAt || renewal.createdAt, description:renewal.type === 'renewal_400' ? '4 மாத அட்டை புதுப்பிப்பு' : 'உறுப்பினர் கட்டணம்', category:renewal.type || 'renewal', amount:Number(renewal.amount || 0), transactionId:renewal.transactionId || '', memberName:member?.name || '', memberNumber:member?.memberNumber || '' });
     }
+    for (const item of (store.manualIncomes || [])) approvedIncome.push({ ...item, source:'manual', memberName:'', memberNumber:'', transactionId:'' });
     const expenses = store.expenses.map(e => ({ ...e, amount:Number(e.amount || 0) })).sort((a,b) => String(b.date).localeCompare(String(a.date)));
     const incomeTotal = approvedIncome.reduce((sum,x) => sum + x.amount, 0);
     const expenseTotal = expenses.reduce((sum,x) => sum + x.amount, 0);
     return json(res, 200, { ok:true, income:approvedIncome.sort((a,b)=>String(b.date).localeCompare(String(a.date))), expenses, incomeTotal, expenseTotal, balance:incomeTotal-expenseTotal });
   }
+  if (req.method === 'POST' && pathname === '/api/admin/incomes') {
+    const session = requireSession(req, res, 'admin'); if (!session) return;
+    const b = await readBody(req);
+    const dateValue = clean(b.date, 10), category = clean(b.category, 80), description = clean(b.description, 240), amount = Number(b.amount);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateValue) || Number.isNaN(Date.parse(dateValue)) || !category || !description || !Number.isFinite(amount) || amount <= 0 || amount > 100000000) return fail(res, 400, 'தேதி, வரவு வகை, விவரம் மற்றும் சரியான தொகையை உள்ளிடவும்.');
+    const income = { id:crypto.randomUUID(), date:dateValue, category, description, amount:Math.round(amount*100)/100, note:clean(b.note,300), createdAt:new Date().toISOString(), createdBy:session.userId };
+    store.manualIncomes.push(income);
+    store.auditLog.push({ id:crypto.randomUUID(), action:'finance_manual_income_added', incomeId:income.id, amount:income.amount, at:new Date().toISOString() });
+    await persist(); return json(res, 201, { ok:true, income, message:'கைமுறை வரவு பதிவு சேமிக்கப்பட்டது.' });
+  }
+  const editIncomeMatch = pathname.match(/^\/api\/admin\/incomes\/([a-f0-9-]+)$/i);
+  if (req.method === 'PUT' && editIncomeMatch) {
+    const session = requireSession(req, res, 'admin'); if (!session) return;
+    const income = (store.manualIncomes || []).find(x => x.id === editIncomeMatch[1]); if (!income) return fail(res, 404, 'கைமுறை வரவு பதிவு கிடைக்கவில்லை.');
+    const b = await readBody(req); const dateValue = clean(b.date,10), category = clean(b.category,80), description = clean(b.description,240), amount = Number(b.amount);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateValue) || Number.isNaN(Date.parse(dateValue)) || !category || !description || !Number.isFinite(amount) || amount <= 0 || amount > 100000000) return fail(res, 400, 'தேதி, வரவு வகை, விவரம் மற்றும் சரியான தொகையை உள்ளிடவும்.');
+    Object.assign(income,{date:dateValue,category,description,amount:Math.round(amount*100)/100,note:clean(b.note,300),updatedAt:new Date().toISOString(),updatedBy:session.userId});
+    store.auditLog.push({id:crypto.randomUUID(),action:'finance_manual_income_updated',incomeId:income.id,amount:income.amount,at:new Date().toISOString()});
+    await persist(); return json(res,200,{ok:true,message:'கைமுறை வரவு திருத்தப்பட்டது.'});
+  }
+  const deleteIncomeMatch = pathname.match(/^\/api\/admin\/incomes\/([a-f0-9-]+)$/i);
+  if (req.method === 'DELETE' && deleteIncomeMatch) {
+    const session = requireSession(req, res, 'admin'); if (!session) return;
+    const index = (store.manualIncomes || []).findIndex(x => x.id === deleteIncomeMatch[1]); if (index < 0) return fail(res,404,'கைமுறை வரவு பதிவு கிடைக்கவில்லை.');
+    const [removed] = store.manualIncomes.splice(index,1);
+    store.auditLog.push({id:crypto.randomUUID(),action:'finance_manual_income_deleted',incomeId:removed.id,amount:removed.amount,at:new Date().toISOString()});
+    await persist(); return json(res,200,{ok:true,message:'கைமுறை வரவு நீக்கப்பட்டது.'});
+  }
+
   if (req.method === 'POST' && pathname === '/api/admin/expenses') {
     const session = requireSession(req, res, 'admin'); if (!session) return;
     const b = await readBody(req);
