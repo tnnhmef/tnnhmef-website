@@ -274,8 +274,20 @@ async function api(req, res, pathname) {
   if (req.method === 'GET' && verifyMatch) {
     const member = store.members.find(m => String(m.memberNumber || '').toUpperCase() === verifyMatch[1].toUpperCase());
     if (!member || member.status !== 'approved' || !member.memberNumber || !member.cardExpiresAt) return fail(res, 404, 'இந்த உறுப்பினர் அட்டை சரிபார்க்கப்படவில்லை.');
-    const active = new Date(member.cardExpiresAt).getTime() > Date.now();
-    return json(res, 200, { ok:true, memberNumber:member.memberNumber, name:member.name, district:member.district, active });
+    const expiryTime = new Date(member.cardExpiresAt).getTime();
+    const active = Number.isFinite(expiryTime) && expiryTime > Date.now();
+    return json(res, 200, {
+      ok:true,
+      memberNumber:member.memberNumber,
+      name:member.name,
+      district:member.district || '',
+      workplace:member.workplace || '',
+      photoData:member.photoData || null,
+      cardIssuedAt:member.cardIssuedAt || null,
+      cardExpiresAt:member.cardExpiresAt,
+      active,
+      status:active ? 'Active' : 'Expired'
+    });
   }
 
   if (req.method === 'POST' && pathname === '/api/register') {
