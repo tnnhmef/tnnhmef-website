@@ -64,28 +64,46 @@ function renderCard(member, active) {
   const holder=document.createElement('div');holder.innerHTML=cardMarkup(member);const rendered=holder.firstElementChild;rendered.classList.add('professional-id-card');card.appendChild(rendered);
   const print=document.createElement('button');print.className='btn secondary';print.textContent='உறுப்பினர் அட்டை PDF பதிவிறக்கம்';print.style.marginTop='12px';print.onclick=()=>printMemberCard(member);card.appendChild(print);
 }
+function loadCardImage(src, crossOrigin=false){return new Promise((resolve,reject)=>{const img=new Image();if(crossOrigin)img.crossOrigin='anonymous';img.onload=()=>resolve(img);img.onerror=()=>reject(new Error('படத்தை ஏற்ற முடியவில்லை'));img.src=src;});}
+function makePdfFromJpeg(dataUrl, widthPt, heightPt){
+  const raw=atob(dataUrl.split(',')[1]);const jpeg=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)jpeg[i]=raw.charCodeAt(i);
+  const enc=new TextEncoder();const chunks=[];let length=0;const offsets=[0];
+  const push=(v)=>{const b=typeof v==='string'?enc.encode(v):v;chunks.push(b);length+=b.length;};
+  push('%PDF-1.4\n%âãÏÓ\n');
+  const obj=(n,body)=>{offsets[n]=length;push(`${n} 0 obj\n${body}\nendobj\n`);};
+  obj(1,'<< /Type /Catalog /Pages 2 0 R >>');obj(2,'<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
+  obj(3,`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${widthPt} ${heightPt}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>`);
+  offsets[4]=length;push(`4 0 obj\n<< /Type /XObject /Subtype /Image /Width 1016 /Height 638 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.length} >>\nstream\n`);push(jpeg);push('\nendstream\nendobj\n');
+  const content=`q\n${widthPt} 0 0 ${heightPt} 0 0 cm\n/Im0 Do\nQ`;
+  obj(5,`<< /Length ${enc.encode(content).length} >>\nstream\n${content}\nendstream`);
+  const xref=length;push(`xref\n0 6\n0000000000 65535 f \n`);for(let i=1;i<=5;i++)push(`${String(offsets[i]).padStart(10,'0')} 00000 n \n`);push(`trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`);
+  const out=new Uint8Array(length);let pos=0;for(const b of chunks){out.set(b,pos);pos+=b.length;}return new Blob([out],{type:'application/pdf'});
+}
 async function printMemberCard(member){
-  const card=$('#digitalCard .tn-card');
-  const button=$('#digitalCard button');
-  if(!card){showMessage('உறுப்பினர் அட்டை தயார் நிலையில் இல்லை. மீண்டும் முயற்சிக்கவும்.');return;}
-  if(typeof window.html2pdf!=='function'){showMessage('PDF Download வசதி ஏற்றப்படவில்லை. இணைய இணைப்பைச் சரிபார்த்து மீண்டும் முயற்சிக்கவும்.');return;}
-  const oldText=button?.textContent;
+  const button=$('#digitalCard button');const oldText=button?.textContent;
   if(button){button.disabled=true;button.textContent='PDF தயாராகிறது...';}
   try{
-    const images=[...card.querySelectorAll('img')];
-    await Promise.all(images.map(img=>img.complete?Promise.resolve():new Promise(resolve=>{img.onload=resolve;img.onerror=resolve;})));
-    const fileId=String(member.memberNumber||'Member').replace(/[^a-zA-Z0-9_-]/g,'_');
-    await window.html2pdf().set({
-      margin:0,
-      filename:`TN_NHMEF_ID_Card_${fileId}.pdf`,
-      image:{type:'jpeg',quality:0.98},
-      html2canvas:{scale:3,useCORS:true,allowTaint:false,backgroundColor:'#ffffff',logging:false},
-      jsPDF:{unit:'mm',format:[86,54],orientation:'landscape'},
-      pagebreak:{mode:[]}
-    }).from(card).save();
-  }catch(error){console.error('ID card PDF download failed',error);showMessage('PDF பதிவிறக்கம் முடியவில்லை. மீண்டும் முயற்சிக்கவும்.');}
+    const canvas=document.createElement('canvas');canvas.width=1016;canvas.height=638;const ctx=canvas.getContext('2d');
+    const navy='#071b3d',blue='#123d70',gold='#d4ad50';
+    const grad=ctx.createLinearGradient(0,0,1016,638);grad.addColorStop(0,'#ffffff');grad.addColorStop(1,'#eef3fa');ctx.fillStyle=grad;ctx.fillRect(0,0,1016,638);
+    ctx.strokeStyle=gold;ctx.lineWidth=9;roundRect(ctx,5,5,1006,628,34);ctx.stroke();
+    ctx.fillStyle=navy;ctx.beginPath();ctx.moveTo(10,35);ctx.lineTo(1006,35);ctx.lineTo(1006,190);ctx.quadraticCurveTo(750,255,500,205);ctx.quadraticCurveTo(220,160,10,235);ctx.closePath();ctx.fill();
+    ctx.fillStyle=gold;ctx.beginPath();ctx.moveTo(10,205);ctx.quadraticCurveTo(350,125,650,190);ctx.quadraticCurveTo(850,225,1006,105);ctx.lineTo(1006,125);ctx.quadraticCurveTo(820,260,600,220);ctx.quadraticCurveTo(300,165,10,245);ctx.closePath();ctx.fill();
+    const logo=await loadCardImage('/logo.jpg');ctx.save();ctx.beginPath();ctx.arc(93,106,62,0,Math.PI*2);ctx.fillStyle='#fff';ctx.fill();ctx.clip();ctx.drawImage(logo,31,44,124,124);ctx.restore();ctx.strokeStyle=gold;ctx.lineWidth=5;ctx.beginPath();ctx.arc(93,106,64,0,Math.PI*2);ctx.stroke();
+    ctx.textAlign='left';ctx.fillStyle='#fff';ctx.font='bold 31px Arial';ctx.fillText('தமிழ்நாடு NHM பணியாளர்கள் கூட்டமைப்பு',180,86);ctx.fillStyle='#f4d477';ctx.font='bold 23px Arial';ctx.fillText('TAMIL NADU NHM EMPLOYEES FEDERATION',182,128);ctx.fillStyle='#fff';ctx.font='italic 18px Arial';ctx.fillText('Unity  •  Service  •  Welfare',380,166);
+    const photo=member.photoData?await loadCardImage(member.photoData):logo;ctx.save();roundRect(ctx,34,260,220,290,22);ctx.clip();ctx.drawImage(photo,34,260,220,290);ctx.restore();ctx.strokeStyle=gold;ctx.lineWidth=7;roundRect(ctx,34,260,220,290,22);ctx.stroke();
+    const lines=[['MEMBER NAME',member.name||'—'],['MEMBER ID',member.memberNumber||'—'],['DISTRICT',member.district||'—'],['WORKPLACE',member.workplace||'—']];let y=290;
+    for(const [label,value] of lines){ctx.fillStyle=navy;roundRect(ctx,285,y-30,205,48,12);ctx.fill();ctx.fillStyle='#fff';ctx.font='bold 18px Arial';ctx.fillText(label,300,y);ctx.fillStyle=navy;ctx.font='bold 25px Arial';ctx.fillText(':  '+String(value).slice(0,27),505,y);y+=67;}
+    const verifyUrl=`${location.origin}/verify.html?id=${encodeURIComponent(member.memberNumber||'')}`;const qrUrl=`https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(verifyUrl)}`;const qr=await loadCardImage(qrUrl,true);
+    ctx.fillStyle='#fff';roundRect(ctx,825,270,155,190,16);ctx.fill();ctx.drawImage(qr,837,282,131,131);ctx.fillStyle=navy;ctx.font='bold 17px Arial';ctx.textAlign='center';ctx.fillText('SCAN TO VERIFY',902,440);
+    ctx.fillStyle=gold;roundRect(ctx,280,555,520,58,12);ctx.fill();ctx.fillStyle=navy;ctx.textAlign='left';ctx.font='bold 20px Arial';ctx.fillText('VALID UPTO',300,579);ctx.font='bold 27px Arial';ctx.fillText(member.cardExpiresAt?new Date(member.cardExpiresAt).toLocaleDateString('en-GB'):'—',300,607);
+    ctx.fillStyle=navy;ctx.textAlign='center';ctx.font='bold 18px Arial';ctx.fillText('STATE PRESIDENT',900,550);ctx.font='bold 16px Arial';ctx.fillText('TN NHMEF',900,578);
+    const jpeg=canvas.toDataURL('image/jpeg',0.96);const blob=makePdfFromJpeg(jpeg,243.78,153.07);const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;const fileId=String(member.memberNumber||'Member').replace(/[^a-zA-Z0-9_-]/g,'_');a.download=`TN_NHMEF_ID_Card_${fileId}.pdf`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+  }catch(error){console.error('ID card PDF download failed',error);showMessage('PDF உருவாக்க முடியவில்லை. புகைப்படம் அல்லது QR Code ஏற்றப்படவில்லை. மீண்டும் முயற்சிக்கவும்.');}
   finally{if(button){button.disabled=false;button.textContent=oldText||'உறுப்பினர் அட்டை PDF பதிவிறக்கம்';}}
 }
+function roundRect(ctx,x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();}
+
 
 async function load() {
   if (memberLoading) { memberReloadQueued = true; return; }
