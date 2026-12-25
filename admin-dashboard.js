@@ -2,7 +2,21 @@
 const csrf = sessionStorage.getItem('tnnhmef_admin_csrf');
 if (!csrf) location.replace('admin-login.html');
 const $ = s => document.querySelector(s);
-const msg = (text, good = false) => { const el = $('#message'); el.textContent = text; el.style.display = 'block'; el.style.background = good ? '#e7f6ed' : '#fff0ef'; el.style.color = good ? '#17643a' : '#9e2d26'; };
+let messageHideTimer = null;
+const msg = (text, good = false) => {
+  const el = $('#message');
+  if (!el) return;
+  clearTimeout(messageHideTimer);
+  el.textContent = text;
+  el.style.display = 'block';
+  el.style.background = good ? '#e7f6ed' : '#fff0ef';
+  el.style.color = good ? '#17643a' : '#9e2d26';
+  // Success/error notices should clear themselves; no manual page refresh needed.
+  messageHideTimer = setTimeout(() => {
+    el.style.display = 'none';
+    el.textContent = '';
+  }, 4000);
+};
 async function api(url, options = {}) {
   const r = await fetch(url, { credentials:'same-origin', ...options, headers:{ 'Content-Type':'application/json', 'X-CSRF-Token':csrf, ...(options.headers || {}) } });
   let data; try { data = await r.json(); } catch { data = {}; }
