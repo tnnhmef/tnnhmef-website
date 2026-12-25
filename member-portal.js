@@ -55,7 +55,7 @@ function cardMarkup(member){
   const qr=`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(verifyUrl)}`;
   const photo=member.photoData||`${location.origin}/logo.jpg`;
   const validity=member.cardExpiresAt?new Date(member.cardExpiresAt).toLocaleDateString('ta-IN'):'—';
-  return `<div class="tn-card"><header class="tn-head"><img class="tn-logo" src="${location.origin}/logo.jpg"><div><div class="tn-title-ta">தமிழ்நாடு NHM பணியாளர்கள் கூட்டமைப்பு</div><div class="tn-title-en">TAMIL NADU NHM EMPLOYEES FEDERATION</div><div class="tn-motto">MEMBER IDENTITY CARD · OFFICIAL MEMBER</div></div></header><img class="tn-photo" src="${photo}" alt="உறுப்பினர் புகைப்படம்"><section class="tn-details"><div class="tn-card-label">உறுப்பினர் பெயர் / MEMBER NAME</div><div class="tn-card-name">${esc(member.name)}</div><div class="tn-card-label">உறுப்பினர் எண் / MEMBER ID</div><div class="tn-card-id">${esc(member.memberNumber)}</div><div class="tn-card-label">மாவட்டம் / DISTRICT</div><div class="tn-card-district">${esc(member.district||'—')}</div><div class="tn-card-label">பணிபுரியும் இடம் / WORKPLACE</div><div class="tn-card-workplace">${esc(member.workplace||'—')}</div></section><div class="tn-qrbox"><img class="tn-qr" src="${qr}" alt="QR"><div>SCAN TO VERIFY</div></div><div class="tn-validity">செல்லுபடியாகும் நாள்: <span>${esc(validity)}</span></div><footer class="tn-signs">மாநிலத் தலைவர்<em>STATE PRESIDENT</em></footer><div class="tn-card-tag">TN NHMEF · OFFICIAL MEMBERSHIP</div></div>`;
+  return `<div class="tn-card"><header class="tn-head"><img class="tn-logo" src="${location.origin}/logo.jpg"><div><div class="tn-title-ta">தமிழ்நாடு NHM பணியாளர்கள் கூட்டமைப்பு</div><div class="tn-title-en">TAMIL NADU NHM EMPLOYEES FEDERATION</div><div class="tn-motto">MEMBER IDENTITY CARD · OFFICIAL MEMBER</div></div></header><img class="tn-photo" src="${photo}" alt="உறுப்பினர் புகைப்படம்"><section class="tn-details"><div class="tn-card-label">உறுப்பினர் பெயர் / MEMBER NAME</div><div class="tn-card-name">${esc(member.name)}</div><div class="tn-card-label">உறுப்பினர் எண் / MEMBER ID</div><div class="tn-card-id">${esc(member.memberNumber)}</div><div class="tn-card-label">மாவட்டம் / DISTRICT</div><div class="tn-card-district">${esc(member.district||'—')}</div><div class="tn-card-label">பணிபுரியும் இடம் / WORKPLACE</div><div class="tn-card-workplace">${esc(member.workplace||'—')}</div></section><div class="tn-qrbox"><img class="tn-qr" src="${qr}" crossorigin="anonymous" alt="QR"><div>SCAN TO VERIFY</div></div><div class="tn-validity">செல்லுபடியாகும் நாள்: <span>${esc(validity)}</span></div><footer class="tn-signs">மாநிலத் தலைவர்<em>STATE PRESIDENT</em></footer><div class="tn-card-tag">TN NHMEF · OFFICIAL MEMBERSHIP</div></div>`;
 }
 function renderCard(member, active) {
   const card = $('#digitalCard'); if (!card) return; card.replaceChildren();
@@ -64,10 +64,27 @@ function renderCard(member, active) {
   const holder=document.createElement('div');holder.innerHTML=cardMarkup(member);const rendered=holder.firstElementChild;rendered.classList.add('professional-id-card');card.appendChild(rendered);
   const print=document.createElement('button');print.className='btn secondary';print.textContent='உறுப்பினர் அட்டை PDF பதிவிறக்கம்';print.style.marginTop='12px';print.onclick=()=>printMemberCard(member);card.appendChild(print);
 }
-function printMemberCard(member){
-  const w=window.open('','_blank');if(!w){showMessage('Pop-up அனுமதியைத் திறந்து மீண்டும் முயற்சிக்கவும்.');return;}
-  w.document.write(`<!doctype html><html lang="ta"><meta charset="utf-8"><title>TN NHMEF ID Card</title><style>@page{size:86mm 54mm;margin:0}html,body{margin:0;padding:0;width:86mm;height:54mm}${cardStyles()}body{print-color-adjust:exact;-webkit-print-color-adjust:exact}.print-actions{position:fixed;top:10px;left:0;right:0;text-align:center}@media print{.print-actions{display:none}}</style>${cardMarkup(member)}<div class="print-actions"><button id="printNow" type="button">Print / Save PDF</button></div></html>`);w.document.close();
-  const button=w.document.getElementById('printNow');if(button)button.addEventListener('click',()=>{w.focus();w.print();});
+async function printMemberCard(member){
+  const card=$('#digitalCard .tn-card');
+  const button=$('#digitalCard button');
+  if(!card){showMessage('உறுப்பினர் அட்டை தயார் நிலையில் இல்லை. மீண்டும் முயற்சிக்கவும்.');return;}
+  if(typeof window.html2pdf!=='function'){showMessage('PDF Download வசதி ஏற்றப்படவில்லை. இணைய இணைப்பைச் சரிபார்த்து மீண்டும் முயற்சிக்கவும்.');return;}
+  const oldText=button?.textContent;
+  if(button){button.disabled=true;button.textContent='PDF தயாராகிறது...';}
+  try{
+    const images=[...card.querySelectorAll('img')];
+    await Promise.all(images.map(img=>img.complete?Promise.resolve():new Promise(resolve=>{img.onload=resolve;img.onerror=resolve;})));
+    const fileId=String(member.memberNumber||'Member').replace(/[^a-zA-Z0-9_-]/g,'_');
+    await window.html2pdf().set({
+      margin:0,
+      filename:`TN_NHMEF_ID_Card_${fileId}.pdf`,
+      image:{type:'jpeg',quality:0.98},
+      html2canvas:{scale:3,useCORS:true,allowTaint:false,backgroundColor:'#ffffff',logging:false},
+      jsPDF:{unit:'mm',format:[86,54],orientation:'landscape'},
+      pagebreak:{mode:[]}
+    }).from(card).save();
+  }catch(error){console.error('ID card PDF download failed',error);showMessage('PDF பதிவிறக்கம் முடியவில்லை. மீண்டும் முயற்சிக்கவும்.');}
+  finally{if(button){button.disabled=false;button.textContent=oldText||'உறுப்பினர் அட்டை PDF பதிவிறக்கம்';}}
 }
 
 async function load() {
