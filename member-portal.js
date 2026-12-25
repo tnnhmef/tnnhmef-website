@@ -26,7 +26,7 @@ async function api(url, options = {}) {
   }
   if (!r.ok) throw new Error(data.message || 'செயல்பாடு தோல்வியடைந்தது.');
   const method = String(options.method || 'GET').toUpperCase();
-  // Refresh the member profile, payment history, notices, card, finance and
+  // Refresh the member profile, notices, card, finance and
   // gallery immediately after a successful write; no manual page refresh.
   if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) && !/\/logout(?:\?|$)/.test(url)) {
     clearTimeout(window.__tnnhmefMemberRefreshTimer);
@@ -185,7 +185,13 @@ async function checkMemberUpdates() {
     } else updateMemberSyncStatus('Live');
   } catch (e) {
     if (e.message && !/Session/.test(e.message)) updateMemberSyncStatus('இணைப்பு சரிபார்க்கப்படுகிறது');
-  } finally { memberSyncBusy = false; }
+  } finally {
+    memberSyncBusy = false;
+    if (memberReloadQueued && !memberLoading && document.visibilityState === 'visible') {
+      memberReloadQueued = false;
+      load().catch(e => showMessage(e.message));
+    }
+  }
 }
 load().catch(e => showMessage(e.message));
 // Server-Sent Events deliver cross-session changes immediately. The 12-second
@@ -195,12 +201,13 @@ liveUpdates.onmessage = event => {
   if (document.visibilityState !== 'visible') return;
   try {
     const update = JSON.parse(event.data);
-    if (update.revision && memberRevision && update.revision !== memberRevision && !memberSyncBusy && !memberLoading) {
+    if (update.revision && memberRevision && update.revision !== memberRevision) {
       updateMemberSyncStatus('புதிய தகவல் கிடைத்தது');
-      load().catch(e => showMessage(e.message));
+      if (memberLoading || memberSyncBusy) memberReloadQueued = true;
+      else load().catch(e => showMessage(e.message));
     }
   } catch { /* Ignore malformed keep-alive or stale events. */ }
 };
 liveUpdates.onerror = () => updateMemberSyncStatus('Live இணைப்பு மீண்டும் முயற்சிக்கப்படுகிறது');
-setInterval(checkMemberUpdates, 12000);
+setInterval(checkMemberUpdates, 10000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkMemberUpdates(); });

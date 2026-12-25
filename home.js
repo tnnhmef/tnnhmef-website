@@ -69,5 +69,5 @@ async function checkPublicContentUpdates(){
   finally{publicContentSyncBusy=false;}
 }
 Promise.all([loadNotices(),loadOfficers()]).then(checkPublicContentUpdates);
-setInterval(checkPublicContentUpdates,15000);
+setInterval(checkPublicContentUpdates,10000);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkPublicContentUpdates();});
