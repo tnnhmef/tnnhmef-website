@@ -155,10 +155,10 @@ function addCalendarMonths(dateInput, months) {
 function validPhone(phone) { return /^[6-9]\d{9}$/.test(phone); }
 function generateMemberNumber() {
   const highest = store.members.reduce((max, member) => {
-    const match = String(member.memberNumber || '').match(/^TNHMEF(\d+)$/);
+    const match = String(member.memberNumber || '').match(/^(?:TNHMEF|TNNHMEF)(\d+)$/);
     return match ? Math.max(max, Number(match[1])) : max;
   }, 0);
-  return 'TNHMEF' + String(highest + 1).padStart(4, '0');
+  return 'TNNHMEF' + String(highest + 1).padStart(4, '0');
 }
 function normalizeIdentity(value) {
   return String(value || '').normalize('NFKC').toLocaleLowerCase('ta-IN').replace(/\s+/g, ' ').trim();
@@ -240,7 +240,7 @@ async function api(req, res, pathname) {
   if (req.method === 'GET' && pathname === '/api/public/revision') return json(res, 200, { ok:true, revision:store.updatedAt || '' });
   if (req.method === 'GET' && pathname === '/api/gallery') { const albums = store.galleryAlbums.filter(a => a.isPublic === true).sort((a,b) => String(b.eventDate || b.createdAt).localeCompare(String(a.eventDate || a.createdAt))); return json(res, 200, { ok:true, albums }); }
   if (req.method === 'GET' && pathname === '/api/districts') return json(res, 200, { ok: true, districts });
-  const verifyMatch = pathname.match(/^\/api\/verify\/(TNHMEF\d+)$/i);
+  const verifyMatch = pathname.match(/^\/api\/verify\/((?:TNHMEF|TNNHMEF)\d+)$/i);
   if (req.method === 'GET' && verifyMatch) {
     const member = store.members.find(m => String(m.memberNumber || '').toUpperCase() === verifyMatch[1].toUpperCase());
     if (!member || member.status !== 'approved' || Number(member.paidAmount) !== 500 || !member.cardExpiresAt) return fail(res, 404, 'இந்த உறுப்பினர் அட்டை சரிபார்க்கப்படவில்லை.');
