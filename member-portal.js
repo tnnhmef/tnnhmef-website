@@ -122,7 +122,7 @@ async function load() {
   else if (member.status === 'pending') status.textContent = 'உங்கள் ₹100 பதிவு விண்ணப்பம் Admin சரிபார்ப்பில் உள்ளது. Approval கிடைத்ததும் Member ID மற்றும் அட்டை வழங்கப்படும்.';
   else if (member.status === 'rejected') { status.classList.add('bad'); status.textContent = 'உங்கள் விண்ணப்பம் நிராகரிக்கப்பட்டுள்ளது. விவரங்களுக்கு கூட்டமைப்பு நிர்வாகியைத் தொடர்புகொள்ளவும்.'; }
   else if (data.active) { status.classList.add('good'); status.textContent = `உங்கள் உறுப்பினர் அட்டை செயலில் உள்ளது. செல்லுபடியாகும் கடைசி நாள்: ${date(member.cardExpiresAt)}.`; }
-  else status.textContent = 'உங்கள் பதிவு அங்கீகரிக்கப்பட்டுள்ளது. உறுப்பினர் அட்டை Renewal செய்யவும்.';
+  else status.textContent = 'உங்கள் பதிவு அங்கீகரிக்கப்பட்டுள்ளது. தேவையான Renewal தொகையைத் தேர்வு செய்து கட்டணம் செலுத்தவும்.';
 
   const profile = $('#profile'); if (!profile) return; profile.replaceChildren();
   addField(profile, 'உறுப்பினர் எண்', member.memberNumber || 'ஒதுக்கப்படவில்லை');
@@ -139,13 +139,13 @@ async function load() {
   else if (!member.memberNumber) { renewButton.textContent = 'Admin Approval காத்திருக்கிறது'; }
   else if (member.status !== 'approved') renewButton.textContent = 'முதலில் விண்ணப்ப அங்கீகாரம் தேவை';
   else if (data.active) renewButton.textContent = 'அட்டை செயலில் உள்ளது';
-  else renewButton.textContent = '₹100 அட்டை Renewal கோரிக்கை';
+  else renewButton.textContent = `₹${Number($('#renewAmount')?.value || 100).toLocaleString('en-IN')} அட்டை Renewal கோரிக்கை`;
 
   const welfareStatus = $('#welfareStatus');
   const welfareButton = $('#welfareButton');
   if (welfareStatus) welfareStatus.textContent = data.welfareExpiresAt && new Date(data.welfareExpiresAt) > new Date() ? `நல நிதி செயலில் உள்ளது. அடுத்த Renewal தேதி: ${date(data.welfareExpiresAt)}.` : 'நல நிதி காலாவதியாகியுள்ளது / இதுவரை செலுத்தப்படவில்லை. ₹500 செலுத்தி 4 மாதங்களுக்கு Renewal செய்யவும்.';
   if (welfareButton) { welfareButton.disabled = Boolean(member.status !== 'approved' || !member.memberNumber || data.pendingWelfare || !data.welfareRenewalEligible); welfareButton.textContent = data.pendingWelfare ? 'நல நிதி Approval நிலுவையில் உள்ளது' : !data.welfareRenewalEligible ? 'நல நிதி செயலில் உள்ளது' : '₹500 நல நிதி செலுத்திய விவரத்தை அனுப்பு'; }
-  const cardRenewalStatus = $('#cardRenewalStatus'); if (cardRenewalStatus) cardRenewalStatus.textContent = data.active ? `அட்டை செயலில் உள்ளது. முடிவு தேதி: ${date(member.cardExpiresAt)}.` : 'அட்டை காலாவதியாகியுள்ளது. ₹100 செலுத்தி ஒரு மாதத்திற்கு Renewal செய்யவும்.';
+  const cardRenewalStatus = $('#cardRenewalStatus'); if (cardRenewalStatus) cardRenewalStatus.textContent = data.active ? `அட்டை செயலில் உள்ளது. முடிவு தேதி: ${date(member.cardExpiresAt)}.` : 'அட்டை காலாவதியாகியுள்ளது. Renewal தொகையைத் தேர்வு செய்து கட்டணம் செலுத்தவும். ₹100 = 1 மாதம்.';
 
   // Notices now live on the dedicated member-announcements.html page.
   // Do not query or render the removed #notices element in Member Portal.
@@ -157,9 +157,11 @@ async function load() {
   }
 }
 const welfareForm = $('#welfareForm'); if (welfareForm) welfareForm.addEventListener('submit', async e=>{e.preventDefault();const button=$('#welfareButton');button.disabled=true;try{const d=await api('/api/member/welfare-payment',{method:'POST',body:JSON.stringify({txn:$('#welfareTxn').value})});$('#welfareMessage').textContent=d.message;welfareForm.reset();await load();}catch(err){$('#welfareMessage').textContent=err.message;button.disabled=false;}});
+const renewAmountSelect = $('#renewAmount');
+if (renewAmountSelect) renewAmountSelect.addEventListener('change', () => { const v = Number(renewAmountSelect.value); const hint = $('#cardRenewalUpiHint'); if (hint) hint.textContent = `தேர்வு செய்த தொகை ₹${v.toLocaleString('en-IN')} UPI மூலம் செலுத்தவும்.`; $('#renewButton').textContent = `₹${v.toLocaleString('en-IN')} Renewal கோரிக்கை அனுப்பு (${v / 100} மாதம்)`; });
 $('#renewForm').addEventListener('submit', async e => {
   e.preventDefault(); const button = $('#renewButton'); button.disabled = true;
-  try { const d = await api('/api/member/renew', { method: 'POST', body: JSON.stringify({ txn: $('#txn').value }) }); showMessage(d.message, true); $('#renewForm').reset(); await load(); }
+  try { const d = await api('/api/member/renew', { method: 'POST', body: JSON.stringify({ txn: $('#txn').value, amount: Number($('#renewAmount').value) }) }); showMessage(d.message, true); $('#renewForm').reset(); await load(); }
   catch (err) { showMessage(err.message); button.disabled = false; }
 });
 $('#logout').addEventListener('click', async () => {

@@ -492,13 +492,14 @@ async function api(req, res, pathname) {
     const session = requireSession(req, res, 'member'); if (!session) return;
     const member = store.members.find(m => m.id === session.userId);
     if (!member || member.status !== 'approved') return fail(res, 403, 'உறுப்பினர் பதிவு அங்கீகரிக்கப்பட்டிருக்க வேண்டும்.');
-    const b = await readBody(req); const txn = clean(b.txn, 100);
+    const b = await readBody(req); const txn = clean(b.txn, 100); const amount = Number(b.amount);
     if (!txn) return fail(res, 400, 'UPI Transaction ID அவசியம்.');
+    if (![100,200,300,400,500,600,700,800,900,1000,1100].includes(amount)) return fail(res, 400, '₹100 முதல் ₹1,100 வரை ₹100 இடைவெளியில் Renewal தொகையைத் தேர்வு செய்யவும்.');
     const activeExpiry = member.cardExpiresAt ? new Date(member.cardExpiresAt).getTime() : 0;
     if (activeExpiry > Date.now()) return fail(res, 409, `உங்கள் உறுப்பினர் அட்டை ${new Date(activeExpiry).toLocaleDateString('ta-IN')} வரை செல்லுபடியாக உள்ளது. காலாவதியான பிறகு மாத Renewal செய்யலாம்.`);
     if (store.members.some(m => m.transactionId === txn) || store.renewals.some(r => r.transactionId === txn) || store.payments.some(p => p.transactionId === txn)) return fail(res, 409, 'இந்த Transaction ID ஏற்கனவே பயன்படுத்தப்பட்டுள்ளது.');
     if (store.renewals.some(r => r.memberId === member.id && r.status === 'pending')) return fail(res, 409, 'ஏற்கனவே ஒரு Renewal கோரிக்கை நிலுவையில் உள்ளது.');
-    const renewal = { id: crypto.randomUUID(), memberId: member.id, transactionId: txn, amount: 100, type: 'card_monthly_100', status: 'pending', createdAt: new Date().toISOString() };
+    const renewal = { id: crypto.randomUUID(), memberId: member.id, transactionId: txn, amount, type: 'card_monthly_amount', status: 'pending', createdAt: new Date().toISOString() };
     store.renewals.push(renewal); await persist();
     return json(res, 201, { ok: true, message: 'Renewal கோரிக்கை நிர்வாகி சரிபார்ப்பிற்காக அனுப்பப்பட்டது.' });
   }
@@ -786,9 +787,10 @@ async function api(req, res, pathname) {
     else {
       const now = new Date(); const oldExpiry = member.cardExpiresAt ? new Date(member.cardExpiresAt) : now;
       const start = oldExpiry > now ? oldExpiry : now;
-      if (renewal.type !== 'card_monthly_100' || Number(renewal.amount) !== 100 || !member.memberNumber) return fail(res, 409, 'மாதாந்திர உறுப்பினர் அட்டை Renewal தொகை / வகை சரிபார்க்கப்படவில்லை.');
+      if (!['card_monthly_100','card_monthly_amount'].includes(renewal.type) || ![100,200,300,400,500,600,700,800,900,1000,1100].includes(Number(renewal.amount)) || !member.memberNumber) return fail(res, 409, 'மாதாந்திர உறுப்பினர் அட்டை Renewal தொகை / வகை சரிபார்க்கப்படவில்லை.');
       member.cardIssuedAt = member.cardIssuedAt || now.toISOString();
-      member.cardExpiresAt = addCalendarMonths(start, 1).toISOString();
+      const renewalMonths = Number(renewal.amount) / 100;
+      member.cardExpiresAt = addCalendarMonths(start, renewalMonths).toISOString();
       renewal.status = 'approved'; renewal.approvedAt = now.toISOString();
     }
     await persist();
@@ -796,7 +798,7 @@ async function api(req, res, pathname) {
       const linkedPayment = store.payments.find(p => p.memberId === member.id && p.transactionId === renewal.transactionId);
       if (linkedPayment) { linkedPayment.status = 'approved'; linkedPayment.approvedAt = new Date().toISOString(); }
       await persist();
-      return json(res, 200, { ok:true, message: '₹100 உறுப்பினர் அட்டை ஒரு மாதத்திற்கு Renewal செய்யப்பட்டது.' });
+      return json(res, 200, { ok:true, message: `₹${Number(renewal.amount).toLocaleString('en-IN')} பெற்றுக்கொள்ளப்பட்டது. உறுப்பினர் அட்டை ${Number(renewal.amount) / 100} மாதங்களுக்கு Renewal செய்யப்பட்டது.` });
     }
     return json(res, 200, { ok:true, message: 'Renewal கோரிக்கை நிராகரிக்கப்பட்டது.' });
   }
