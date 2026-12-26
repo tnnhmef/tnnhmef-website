@@ -324,3 +324,9 @@ body.home-login{display:flex;flex-direction:column;align-items:center;justify-co
 body.home-login .federation-banner{margin:0 -18px 22px;width:calc(100% + 36px)}
 body.home-login .home-login-card{margin:auto 0}
 @media(max-width:600px){.federation-banner{padding:12px 10px}.federation-title-row{gap:8px}.federation-logo{width:44px;height:44px}.federation-banner h1{font-size:clamp(17px,5vw,23px)}.federation-banner p{font-size:11px}}
+
+/* Final alignment correction: full-width federation masthead and centered home login */
+body.home-login{display:flex!important;flex-direction:column!important;align-items:stretch!important;justify-content:flex-start!important;padding:0!important;min-height:100vh}
+body.home-login>.federation-banner{display:block;width:100%;max-width:none;margin:0 0 22px!important}
+body.home-login>.home-login-card{margin:auto!important;width:min(calc(100% - 36px),520px)}
+.federation-banner{width:100%;max-width:none}
