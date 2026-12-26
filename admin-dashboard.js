@@ -85,7 +85,7 @@ async function load() {
   const members = $('#memberRows'); members.replaceChildren();
   if (!data.members.length) cell(members.insertRow(), 'td', 'விண்ணப்பங்கள் இன்னும் இல்லை.').colSpan = 7;
   data.members.forEach(m => {
-    const tr = members.insertRow(); const first = tr.insertCell(); if(m.photoData){const photo=document.createElement('img');photo.src=m.photoData;photo.alt='உறுப்பினர் புகைப்படம்';photo.className='admin-member-photo';first.appendChild(photo);} const bold = document.createElement('strong'); bold.textContent = m.name; first.appendChild(bold); const small = document.createElement('div'); small.className='muted'; small.textContent = m.memberNumber || 'Member No. ஒதுக்கப்படவில்லை'; first.appendChild(small);
+    const tr = members.insertRow(); tr.dataset.memberPhone = String(m.phone || '').replace(/\D/g, ''); const first = tr.insertCell(); if(m.photoData){const photo=document.createElement('img');photo.src=m.photoData;photo.alt='உறுப்பினர் புகைப்படம்';photo.className='admin-member-photo';first.appendChild(photo);} const bold = document.createElement('strong'); bold.textContent = m.name; first.appendChild(bold); const small = document.createElement('div'); small.className='muted'; small.textContent = m.memberNumber || 'Member No. ஒதுக்கப்படவில்லை'; first.appendChild(small);
     const contact=tr.insertCell(); contact.textContent=m.phone; const emailLine=document.createElement('div'); emailLine.className='muted'; emailLine.textContent=m.email||'Email இல்லை'; contact.appendChild(emailLine); const place = tr.insertCell(); place.textContent = `${m.district}\n${m.workplace}`; place.style.whiteSpace='pre-line';
     cell(tr,'td',`₹${m.paidAmount}`); const txn = tr.insertCell(); txn.textContent=m.transactionId || '—'; txn.style.wordBreak='break-all';
     const st = tr.insertCell(); const badge=document.createElement('span');badge.className='status '+m.status;badge.textContent=statusLabel(m.status);st.appendChild(badge); if(m.isTest){const testTag=document.createElement('div');testTag.className='muted';testTag.textContent='TEST பதிவு';st.appendChild(testTag);}
@@ -171,6 +171,21 @@ async function checkDashboardUpdates() {
     if (e.message && !/Session/.test(e.message)) updateDashboardSyncStatus('இணைப்பு சரிபார்க்கப்படுகிறது');
   } finally { dashboardSyncBusy = false; }
 }
+const memberPhoneSearch = $('#memberPhoneSearch');
+if (memberPhoneSearch) {
+  const applyMemberPhoneSearch = () => {
+    const query = memberPhoneSearch.value.replace(/\D/g, '');
+    const rows = Array.from($('#memberRows')?.rows || []);
+    let visible = 0;
+    rows.forEach(row => { const match = !query || (row.dataset.memberPhone || '').includes(query); row.hidden = !match; if (match) visible++; });
+    const status = $('#memberSearchStatus');
+    if (status) status.textContent = query ? (visible ? `${visible} உறுப்பினர் பதிவு(கள்) கிடைத்தது.` : 'இந்த மொபைல் எண்ணுக்கு உறுப்பினர் விவரம் கிடைக்கவில்லை.') : 'அனைத்து உறுப்பினர் விண்ணப்பங்களும் காட்டப்படுகின்றன.';
+  };
+  memberPhoneSearch.addEventListener('input', applyMemberPhoneSearch);
+  const memberRowsHost = $('#memberRows');
+  if (memberRowsHost) new MutationObserver(applyMemberPhoneSearch).observe(memberRowsHost, { childList: true });
+}
+
 load().catch(e=>msg(e.message));
 // Server-Sent Events deliver cross-session changes immediately. The 12-second
 // revision check remains as a fallback if the streaming connection is interrupted.
