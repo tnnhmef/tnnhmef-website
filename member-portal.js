@@ -134,18 +134,17 @@ async function load() {
   renderCard(member, data.active);
 
   const renewButton = $('#renewButton');
-  renewButton.disabled = Boolean(data.pendingRenewal || member.status !== 'approved' || !member.memberNumber || data.active);
+  renewButton.disabled = Boolean(data.pendingRenewal || member.status !== 'approved' || !member.memberNumber);
   if (data.pendingRenewal) renewButton.textContent = 'Renewal கோரிக்கை நிலுவையில் உள்ளது';
   else if (!member.memberNumber) { renewButton.textContent = 'Admin Approval காத்திருக்கிறது'; }
   else if (member.status !== 'approved') renewButton.textContent = 'முதலில் விண்ணப்ப அங்கீகாரம் தேவை';
-  else if (data.active) renewButton.textContent = 'அட்டை செயலில் உள்ளது';
-  else renewButton.textContent = `₹${Number($('#renewAmount')?.value || 100).toLocaleString('en-IN')} அட்டை Renewal கோரிக்கை`;
+  else renewButton.textContent = `₹${Number($('#renewAmount')?.value || 100).toLocaleString('en-IN')} Renewal கோரிக்கை அனுப்பு`;
 
   const welfareStatus = $('#welfareStatus');
   const welfareButton = $('#welfareButton');
   if (welfareStatus) welfareStatus.textContent = data.welfareExpiresAt && new Date(data.welfareExpiresAt) > new Date() ? `நல நிதி செயலில் உள்ளது. அடுத்த Renewal தேதி: ${date(data.welfareExpiresAt)}.` : 'நல நிதி காலாவதியாகியுள்ளது / இதுவரை செலுத்தப்படவில்லை. ₹500 செலுத்தி 4 மாதங்களுக்கு Renewal செய்யவும்.';
   if (welfareButton) { welfareButton.disabled = Boolean(member.status !== 'approved' || !member.memberNumber || data.pendingWelfare || !data.welfareRenewalEligible); welfareButton.textContent = data.pendingWelfare ? 'நல நிதி Approval நிலுவையில் உள்ளது' : !data.welfareRenewalEligible ? 'நல நிதி செயலில் உள்ளது' : '₹500 நல நிதி செலுத்திய விவரத்தை அனுப்பு'; }
-  const cardRenewalStatus = $('#cardRenewalStatus'); if (cardRenewalStatus) cardRenewalStatus.textContent = data.active ? `அட்டை செயலில் உள்ளது. முடிவு தேதி: ${date(member.cardExpiresAt)}.` : 'அட்டை காலாவதியாகியுள்ளது. Renewal தொகையைத் தேர்வு செய்து கட்டணம் செலுத்தவும். ₹100 = 1 மாதம்.';
+  const cardRenewalStatus = $('#cardRenewalStatus'); if (cardRenewalStatus) cardRenewalStatus.textContent = data.active ? `அட்டை தற்போது செயலில் உள்ளது (முடிவு தேதி: ${date(member.cardExpiresAt)}). முன்கூட்டியே Renewal செய்யலாம்; Admin Approval கிடைத்ததும் தற்போதைய முடிவு தேதியிலிருந்து தேர்வு செய்த மாதங்கள் நீட்டிக்கப்படும்.` : 'அட்டை காலாவதியாகியுள்ளது. Renewal தொகையைத் தேர்வு செய்து UPI மூலம் செலுத்தி Transaction ID சமர்ப்பிக்கவும். ₹100 = 1 மாதம்.';
 
   // Notices now live on the dedicated member-announcements.html page.
   // Do not query or render the removed #notices element in Member Portal.

@@ -495,8 +495,6 @@ async function api(req, res, pathname) {
     const b = await readBody(req); const txn = clean(b.txn, 100); const amount = Number(b.amount);
     if (!txn) return fail(res, 400, 'UPI Transaction ID அவசியம்.');
     if (![100,200,300,400,500,600,700,800,900,1000,1100].includes(amount)) return fail(res, 400, '₹100 முதல் ₹1,100 வரை ₹100 இடைவெளியில் Renewal தொகையைத் தேர்வு செய்யவும்.');
-    const activeExpiry = member.cardExpiresAt ? new Date(member.cardExpiresAt).getTime() : 0;
-    if (activeExpiry > Date.now()) return fail(res, 409, `உங்கள் உறுப்பினர் அட்டை ${new Date(activeExpiry).toLocaleDateString('ta-IN')} வரை செல்லுபடியாக உள்ளது. காலாவதியான பிறகு மாத Renewal செய்யலாம்.`);
     if (store.members.some(m => m.transactionId === txn) || store.renewals.some(r => r.transactionId === txn) || store.payments.some(p => p.transactionId === txn)) return fail(res, 409, 'இந்த Transaction ID ஏற்கனவே பயன்படுத்தப்பட்டுள்ளது.');
     if (store.renewals.some(r => r.memberId === member.id && r.status === 'pending')) return fail(res, 409, 'ஏற்கனவே ஒரு Renewal கோரிக்கை நிலுவையில் உள்ளது.');
     const renewal = { id: crypto.randomUUID(), memberId: member.id, transactionId: txn, amount, type: 'card_monthly_amount', status: 'pending', createdAt: new Date().toISOString() };
