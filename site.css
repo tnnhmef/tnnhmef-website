@@ -361,13 +361,12 @@ body.home-login>.home-login-card{margin:auto!important;width:min(calc(100% - 36p
   letter-spacing:-.55px; color:#f20b05 !important;
   background:none !important; -webkit-background-clip:initial !important; background-clip:initial !important;
   -webkit-text-fill-color:#f20b05 !important;
-  text-shadow:0 1px 0 #ffb19c, 0 2px 0 #a90000, 0 4px 0 #790000,
-    1px 6px 1px rgba(0,0,0,.75), 0 8px 8px rgba(0,0,0,.55);
+  text-shadow:0 3px 5px rgba(255,255,255,.95), 0 6px 10px rgba(255,255,255,.55);
 }
 @media(max-width:900px){.federation-banner .federation-title-row{gap:8px}.federation-banner .federation-title-row h1{font-size:clamp(15px,3.1vw,27px);letter-spacing:-.7px}}
 @media(max-width:600px){
  .federation-banner{padding:10px 6px}
  .federation-banner .federation-title-row{gap:5px}
  .federation-banner .federation-logo{width:34px;height:34px;flex:0 0 34px}
- .federation-banner .federation-title-row h1{font-size:clamp(9px,3.0vw,17px);letter-spacing:-.8px;text-shadow:0 1px 0 #a90000,0 2px 0 #790000,0 3px 4px rgba(0,0,0,.6)}
+ .federation-banner .federation-title-row h1{font-size:clamp(9px,3.0vw,17px);letter-spacing:-.8px;text-shadow:0 2px 4px rgba(255,255,255,.95),0 4px 7px rgba(255,255,255,.55)}
 }
