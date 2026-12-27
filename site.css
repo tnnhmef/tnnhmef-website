@@ -384,3 +384,23 @@ body.home-login>.home-login-card{margin:auto!important;width:min(calc(100% - 36p
   filter:none !important;
 }
 @media(max-width:600px){.federation-banner .federation-title-row h1{text-shadow:none !important;-webkit-text-stroke:0 transparent !important;}}
+
+
+/* MOBILE FIT: keep the federation title on one line without horizontal overflow. */
+@media (max-width: 600px){
+  .federation-banner .federation-title-row{
+    width:100%; max-width:100%; box-sizing:border-box; gap:5px;
+    justify-content:center; flex-wrap:nowrap; overflow:hidden;
+  }
+  .federation-banner .federation-logo{
+    width:34px; height:34px; flex:0 0 34px;
+  }
+  .federation-banner .federation-title-row h1{
+    flex:1 1 0; min-width:0; width:0; max-width:100%;
+    white-space:nowrap; text-align:center;
+    font-size:clamp(7px, calc((100vw - 80px) / 30), 15px) !important;
+    line-height:1.2; letter-spacing:-.45px;
+    color:#D4AF37 !important; -webkit-text-fill-color:#D4AF37 !important;
+    text-shadow:none !important; -webkit-text-stroke:0 transparent !important;
+  }
+}
