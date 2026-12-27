@@ -1,3 +1,4 @@
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Tamil:wght@700;800;900&display=swap');
 /* TN NHMEF — rebuilt institutional design system */
 :root{
   --navy:#10283f;--navy-2:#183b59;--navy-3:#244d6d;--red:#a5232e;--red-dark:#881b25;
@@ -330,3 +331,9 @@ body.home-login{display:flex!important;flex-direction:column!important;align-ite
 body.home-login>.federation-banner{display:block;width:100%;max-width:none;margin:0 0 22px!important}
 body.home-login>.home-login-card{margin:auto!important;width:min(calc(100% - 36px),520px)}
 .federation-banner{width:100%;max-width:none}
+
+
+/* Federation masthead title: single-line deep red gradient with extra-bold Tamil */
+.federation-title-row{display:flex;align-items:center;justify-content:center;gap:12px;width:100%;max-width:100%;min-width:0;}
+.federation-title-row h1{flex:0 1 auto;min-width:0;white-space:nowrap;font-family:'Noto Sans Tamil','Latha',sans-serif!important;font-size:clamp(11px,2.65vw,29px)!important;font-weight:900!important;line-height:1.45!important;letter-spacing:-.35px;background:linear-gradient(90deg,#ff2020 0%,#d00000 52%,#850000 100%);background-clip:text;-webkit-background-clip:text;color:transparent!important;-webkit-text-fill-color:transparent;-webkit-text-stroke:.35px #fff;text-shadow:0 1px 1px rgba(0,0,0,.12);}
+@media(max-width:600px){.federation-title-row{gap:7px}.federation-logo{width:40px;height:40px}.federation-title-row h1{font-size:clamp(9px,2.9vw,17px)!important;letter-spacing:-.55px;-webkit-text-stroke:.25px #fff}}
